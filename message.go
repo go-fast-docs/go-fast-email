@@ -11,7 +11,6 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
-	"net/mail"
 	"net/url"
 	"slices"
 	"strconv"
@@ -790,8 +789,10 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 			md.Authors = []string{gofastcore.ExpandLigatures(from[0])}
 		}
 		if d := get("date"); len(d) > 0 {
-			if t, err := mail.ParseDate(d[0]); err == nil {
+			if t, ok := parseDate(d[0]); ok {
 				md.Created = t
+			} else {
+				m.warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, fmt.Sprintf("%s is not a date that can be read; it is kept as written in Metadata.Extra[%q]", "the Date header", "date"))
 			}
 		}
 		md.Extra = joinFields(md.Extra, len(fields), func(yield func(k, v string)) {
