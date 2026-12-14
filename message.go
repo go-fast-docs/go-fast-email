@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"io"
 	"net/mail"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,28 +132,89 @@ type message struct {
 type related struct {
 	root bool     // the root is being read
 	html [][]byte // the HTML the root holds, decoded
+	// ids is the set of the identifiers the first read chunks of html
+	// refer to by "cid:": each chunk is read once, however many parts
+	// are looked up (refers). scanned counts the bytes read for it.
+	ids     map[string]struct{}
+	read    int
+	scanned int
 }
 
 // refers reports whether the root's HTML refers to the Content-ID id by
-// a "cid:" address (RFC 2392; "cid:" in any case).
+// a "cid:" address (RFC 2392; "cid:" in any case): the address without
+// its percent escapes is the identifier, exactly, as go-fast-html's MHTML
+// reads it.
 func (rel *related) refers(id string) bool {
 	if id == "" {
 		return false
 	}
-	for _, h := range rel.html {
-		for from := 0; ; {
-			i := bytes.Index(h[from:], []byte(id))
-			if i < 0 {
-				break
-			}
-			at := from + i
-			if at >= 4 && bytes.EqualFold(h[at-4:at], []byte("cid:")) {
-				return true
-			}
-			from = at + 1
+	for ; rel.read < len(rel.html); rel.read++ {
+		h := rel.html[rel.read]
+		rel.scanned += len(h)
+		if rel.ids == nil {
+			rel.ids = map[string]struct{}{}
 		}
+		cidRefs(h, rel.ids)
 	}
-	return false
+	_, ok := rel.ids[id]
+	return ok
+}
+
+// cidRefs adds to ids the identifier of every "cid:" address in the HTML
+// h. An address ends where the attribute value it is in does: at the
+// quote that matches the one before it, else at white space or ">"; one
+// in a style sheet's url( ) without quotes ends at the ")". As
+// go-fast-html's MHTML does with an attribute's value, the white space
+// around the address is trimmed, its percent escapes are undone where
+// they are well formed, and angle brackets around the identifier are
+// dropped. Character references in the HTML (&#64;) are not decoded.
+// Every byte of h is read once.
+func cidRefs(h []byte, ids map[string]struct{}) {
+	space := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }
+	for i := 0; i < len(h); {
+		j := bytes.IndexByte(h[i:], ':')
+		if j < 0 {
+			return
+		}
+		colon := i + j
+		i = colon + 1
+		if colon < 3 || !bytes.EqualFold(h[colon-3:colon], []byte("cid")) {
+			continue
+		}
+		// What stands before the address, white space apart, says how
+		// its value ends.
+		before := colon - 4
+		for before >= 0 && space(h[before]) {
+			before--
+		}
+		var open byte
+		if before >= 0 {
+			open = h[before]
+		}
+		end := i
+		switch open {
+		case '"', '\'':
+			for end < len(h) && h[end] != open {
+				end++
+			}
+		case '(':
+			for end < len(h) && h[end] != ')' {
+				end++
+			}
+		default:
+			for end < len(h) && !space(h[end]) && h[end] != '>' {
+				end++
+			}
+		}
+		id := strings.TrimSpace(string(h[i:end]))
+		if u, err := url.PathUnescape(id); err == nil {
+			id = u
+		}
+		if id = strings.Trim(id, "<>"); id != "" {
+			ids[id] = struct{}{}
+		}
+		i = end
+	}
 }
 
 // contentID returns the identifier a Content-ID header gives, without its

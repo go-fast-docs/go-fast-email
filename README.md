@@ -326,7 +326,17 @@ holds the transport headers Outlook keeps, `message-class` and
   HTML are the page's resources: extracted as embedded documents and not
   named on the `Attachments:` line, as a mail program shows them in the
   page and not as attachments. A part the HTML does not refer to, or one
-  with `Content-Disposition: attachment`, is named there.
+  with `Content-Disposition: attachment`, is named there. A `cid:`
+  address refers to the part whose `Content-ID` it is, exactly, once its
+  percent escapes are undone (RFC 2392), as go-fast-html reads a saved
+  web page: `cid:logo10@x` does not refer to a part `<logo1>`, and
+  `cid:photo%201@x` refers to `<photo 1@x>`. The addresses are taken
+  from the HTML as it is written, each to the end of the attribute value
+  it is in (the matching quote, else white space or `>`; the `)` of a
+  style sheet's `url( )`); character references in an address (`&#64;`)
+  are not decoded, where go-fast-html, which reads the page's elements,
+  decodes them. The HTML is read once for this, however many parts the
+  body has.
 - **winmail.dat** (`application/ms-tnef`, or a part of that name, that
   begins with the TNEF signature; [MS-OXTNEF]) is where Outlook puts a
   message's RTF body and its attachments. It is read by this library,
