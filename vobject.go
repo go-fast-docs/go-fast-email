@@ -138,10 +138,10 @@ func (r *reader) vobject(src io.ReaderAt, size int64, format string) (*gofastcor
 	}
 	v := &vstate{r: r, m: m, cal: format == "ics"}
 	p := vobj.NewParser(raw)
-	for i := 0; ; i++ {
-		if i&255 == 0 && r.ctx.Err() != nil {
-			return nil, r.ctx.Err()
-		}
+	// The parser looks at the context as it reads lines, those that give
+	// no event too (a run of lines that are not content lines).
+	p.SetContext(r.ctx)
+	for {
 		e, ok := p.Next()
 		if !ok {
 			break
