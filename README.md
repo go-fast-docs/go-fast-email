@@ -198,7 +198,18 @@ Markdown); an HTML-only message's text is therefore in its child.
 
 The kinds `-stored` accepts are core's `gofastcore.StoredKindNames()`,
 which include those go-fast-html (`manifest_item`, `stylesheet`) and
-go-fast-rtf (`custom_property`) write; this library writes none itself.
+go-fast-rtf (`custom_property`) write. This library writes none with
+go-fast-core v0.8.1, the version it is built with. The text a multipart
+body holds outside its parts (the MIME preamble and epilogue, such as
+"This is a multi-part message in MIME format.") is text no mail program
+shows, and belongs with stored data: its notes are marked
+`Attrs["stored"] = "outside_parts"`, and Markdown and text then leave
+them out unless `-stored` or `-stored=outside_parts` is given, as soon
+as the go-fast-core of the build lists that kind
+(`gofastcore.StoredKindNames()`). v0.8.1 does not list it, and
+`Validate` refuses a kind core does not list, so with v0.8.1 the notes
+carry no stored kind and Markdown and text print them, as before. JSON
+has the notes either way.
 An HTML body's `<!-- comments -->` are stored `markup_comment` by
 go-fast-html: left out by default, shown with `-stored=markup_comment` or
 `-stored`. HTML that an Outlook message keeps
@@ -613,7 +624,9 @@ own:
   provenance. Headers are in `Metadata.Extra` (a single message) or a
   `note` of type `headers` (a mailbox); the preamble and epilogue are
   `note`s of type `mime_preamble` and `mime_epilogue`. Whatever their
-  length or content.
+  length or content. (Being stored data, which the preamble and epilogue
+  are to be marked as once go-fast-core lists the kind, see `-stored`
+  above, is no display reason either.)
 - A text/plain body declares nothing about display.
 - HTML and RTF bodies, and every attachment, go to `ExtractChild`; their
   extractor reports what their format declares.

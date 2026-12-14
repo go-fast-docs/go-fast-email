@@ -1600,6 +1600,20 @@ func (r *reader) multipart(m *message, mediatype string, params map[string]strin
 	r.storedBlock(m, NoteEpilogue, epilogue, epilogueStart, epilogueSize)
 }
 
+// storedOutsideParts is the stored kind (Attrs["stored"]) of the text a
+// multipart body holds outside its parts, its preamble and its epilogue,
+// which no mail program shows. go-fast-core's kinds are a closed set
+// that Validate checks, and v0.8.1 does not list this one: the notes are
+// marked only where the go-fast-core of the build lists it
+// (markOutsideParts). Until then they are notes like any other, and
+// Markdown and text print them.
+const storedOutsideParts = "outside_parts"
+
+// markOutsideParts: go-fast-core lists storedOutsideParts, so a preamble
+// and an epilogue are marked as stored data, which Markdown and text
+// leave out unless asked (RenderOptions.Stored, the flag -stored).
+var markOutsideParts = slices.Contains(gofastcore.StoredKindNames(), storedOutsideParts)
+
 // stored adds the text of a preamble or epilogue as a note whose type
 // says where it came from. No display reason is set: the format declares
 // none.
@@ -1627,6 +1641,9 @@ func (r *reader) storedBlock(m *message, kind, text string, at, size int) {
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
 		Attrs: map[string]string{gofastcore.AttrNoteType: kind}}
+	if markOutsideParts {
+		b.Attrs[gofastcore.AttrStored] = storedOutsideParts
+	}
 	if at >= 0 {
 		m.locate(&b, at, at+size)
 	}
