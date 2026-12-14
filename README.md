@@ -166,6 +166,8 @@ it.
 |---|---|
 | `-format` | `json` (the default), `markdown` or `text` |
 | `-o file` | write to the file instead of standard output |
+| `-images` | sets `Options.Images`: `meta` (the default: a block for each picture, with its size and description), `data` (their bytes too) or `none` (no block; a picture's description is kept as a note); see image/\* under Bodies. It reaches the extractors of embedded documents too, so the pictures of a body or attachment handed to go-fast-html or go-fast-rtf follow it |
+| `-spans` | sets `Options.Spans`: report bold, italic and the like, and links, as spans. This library reads no formatting and its own blocks have no spans; the option reaches the bodies and attachments the command hands to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read), whose blocks then have them |
 | `-parts n`, `-parts a-b` | read only these messages, by number (a mailbox's messages count from 1) |
 | `-charset` | sets `Extractor.Charset`: the character set of text that declares none and is not UTF-8, used instead of the one recognised from its bytes; also for an HTML, text or CSV attachment whose set go-fast-html cannot determine |
 | `-password` | sets `Options.Password`, which reaches every extractor the command runs, those of embedded documents included; none of the formats the command reads (this library, go-fast-html, go-fast-rtf) uses it today |

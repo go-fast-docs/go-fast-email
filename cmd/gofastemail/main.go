@@ -70,6 +70,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var (
 		format     = flags.String("format", "json", "what to print: json, markdown or text")
 		output     = flags.String("o", "", "write to this file instead of standard output")
+		images     = flags.String("images", "meta", "pictures: meta (a block for each, with its size and description), data (their bytes too) or none (no block; a picture's description is kept as a note); also for the bodies and attachments handed to go-fast-html and go-fast-rtf")
+		spans      = flags.Bool("spans", false, "report bold, italic and the like, and links, as spans, in the bodies and attachments handed to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read); the blocks this library makes itself have no spans")
 		parts      = flags.String("parts", "", "messages to read, by number: 3, or 2-5 (a mailbox's messages count from 1)")
 		password   = flags.String("password", "", "password passed to the extractor of encrypted attachments")
 		maxBytes   = flags.Int64("max-decoded-bytes", 0, "bytes of the parts decoded or read in a file and its embedded documents (0: the default, 2 GiB; -1: no limit)")
@@ -108,8 +110,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *format != "json" && *format != "markdown" && *format != "text" {
 		return fail("unknown format %q: json, markdown or text", *format)
 	}
-	opts := gofastcore.Options{Password: *password}
+	opts := gofastcore.Options{Password: *password, Spans: *spans}
 	opts.Limits.MaxDecodedBytes, opts.Limits.MaxTextBytes = *maxBytes, *maxText
+	switch *images {
+	case "none":
+		opts.Images = gofastcore.ImagesNone
+	case "meta":
+		opts.Images = gofastcore.ImagesMeta
+	case "data":
+		opts.Images = gofastcore.ImagesData
+	default:
+		return fail("unknown value %q for -images: none, meta or data", *images)
+	}
 	if *parts != "" {
 		first, last, ok := strings.Cut(*parts, "-")
 		if !ok {
