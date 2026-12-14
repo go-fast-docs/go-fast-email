@@ -640,6 +640,23 @@ func TestRelatedPictures(t *testing.T) {
 	}
 }
 
+// A "cid:" address names the part whose Content-ID it is, exactly, once
+// its percent escapes are undone (RFC 2392): a part whose Content-ID only
+// begins an identifier the HTML refers to is an attachment like any
+// other, and an address written with escapes finds its part.
+func TestRelatedExactContentID(t *testing.T) {
+	msg := "From: a@example.com\nSubject: s\nContent-Type: multipart/related; boundary=r\n\n" +
+		"--r\nContent-Type: text/html\n\n<img src=\"cid:logo10@x\"><img src=\"cid:photo%201%40x\">\n" +
+		"--r\nContent-Type: application/pdf; name=report.pdf\nContent-ID: <logo1>\n\n%PDF-\n" +
+		"--r\nContent-Type: image/gif; name=logo.gif\nContent-ID: <logo10@x>\n\nGIF89a-one\n" +
+		"--r\nContent-Type: image/gif; name=photo.gif\nContent-ID: <photo 1@x>\n\nGIF89a-two\n" +
+		"--r--\n"
+	doc := extract(t, msg, &gofastcore.Options{Child: dispatcher(new([]seen))})
+	if h := doc.Parts[0].Blocks[1].Text; !strings.HasSuffix(h, "\nAttachments: report.pdf") {
+		t.Errorf("headers %q, want report.pdf alone on the Attachments line", h)
+	}
+}
+
 // A text/plain alternative that does not give the blocks is read by this
 // library as the message's body is (quotes, signature, format=flowed),
 // into an embedded document of format txt, with or without a Child.

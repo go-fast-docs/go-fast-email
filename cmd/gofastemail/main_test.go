@@ -187,6 +187,78 @@ func rtfLiteral(text string) []byte {
 	return append(head, body...)
 }
 
+// -images sets Options.Images, which this library honours, and -spans
+// sets Options.Spans, which reaches the HTML body handed to go-fast-html.
+func TestImagesAndSpansFlags(t *testing.T) {
+	gif := "GIF89a\x02\x00\x03\x00\x00\x00\x00;"
+	path := filepath.Join(t.TempDir(), "m.eml")
+	msg := "From: a@example.com\nSubject: s\nContent-Type: multipart/mixed; boundary=b\n\n" +
+		"--b\nContent-Type: text/html\n\n<p>Some <b>bold</b> words.</p><img src=\"x.png\" alt=\"Alt\">\n" +
+		"--b\nContent-Type: image/gif; name=dot.gif\nContent-Description: A dot\n\n" + gif + "\n" +
+		"--b--\n"
+	if err := os.WriteFile(path, []byte(msg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := func(flags ...string) *gofastcore.Document {
+		t.Helper()
+		var out, errs bytes.Buffer
+		if code := run(context.Background(), append(flags, path), &out, &errs); code != 0 {
+			t.Fatalf("%v: exit %d: %s", flags, code, errs.String())
+		}
+		var doc gofastcore.Document
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatalf("%v: %v", flags, err)
+		}
+		return &doc
+	}
+	// What the message's own part holds of the picture, and the spans and
+	// the pictures of the HTML child.
+	look := func(doc *gofastcore.Document) (image *gofastcore.Image, note string, spans, inHTML int) {
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Image != nil {
+				image = b.Image
+			}
+			if b.Kind == gofastcore.KindNote && b.Attrs["attribute"] == "Content-Description" {
+				note = b.Text
+			}
+		}
+		for _, c := range doc.Children {
+			if c.Source.Format != "html" {
+				continue
+			}
+			for _, p := range c.Parts {
+				for _, b := range p.Blocks {
+					spans += len(b.Spans)
+					if b.Image != nil {
+						inHTML++
+					}
+				}
+			}
+		}
+		return
+	}
+	if image, note, spans, inHTML := look(read()); image == nil || len(image.Data) != 0 || note != "" || spans != 0 || inHTML != 1 {
+		t.Errorf("no flag: image %+v, note %q, %d spans, %d pictures in the HTML", image, note, spans, inHTML)
+	}
+	if image, _, _, inHTML := look(read("-images", "meta")); image == nil || len(image.Data) != 0 || inHTML != 1 {
+		t.Errorf("-images meta: image %+v, %d pictures in the HTML", image, inHTML)
+	}
+	if image, _, _, _ := look(read("-images", "data")); image == nil || string(image.Data) != gif {
+		t.Errorf("-images data: image %+v", image)
+	}
+	if image, note, _, inHTML := look(read("-images", "none")); image != nil || note != "A dot" || inHTML != 0 {
+		t.Errorf("-images none: image %+v, note %q, %d pictures in the HTML", image, note, inHTML)
+	}
+	if _, _, spans, _ := look(read("-spans")); spans == 0 {
+		t.Error("-spans: the HTML body's paragraph has no spans")
+	}
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"-images", "some", path}, &out, &errs); code != 2 ||
+		!strings.Contains(errs.String(), `unknown value "some" for -images: none, meta or data`) {
+		t.Errorf("-images some: exit %d: %s", code, errs.String())
+	}
+}
+
 // runText runs the command with -format text over one file and returns
 // what it printed.
 func runText(t *testing.T, path string, flags ...string) string {

@@ -339,3 +339,24 @@ func TestVobjOptions(t *testing.T) {
 		t.Errorf("MaxMessageBytes: %v", err)
 	}
 }
+
+// The signature separator is read in a calendar's DESCRIPTION and a
+// contact's NOTE as in a message's text, a line "--" without the space
+// too: what follows it has the role signature. The README says so.
+func TestSeparatorInDescriptionAndNote(t *testing.T) {
+	for name, src := range map[string]string{
+		"calendar": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Review\r\nDESCRIPTION:Agenda.\\n\\n--\\nAlice\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+		"contact":  "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Alice\r\nNOTE:Met in Paris.\\n\\n-- \\nAlice\r\nEND:VCARD\r\n",
+	} {
+		doc := extract(t, src, nil)
+		var roles []string
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Kind == gofastcore.KindParagraph {
+				roles = append(roles, b.Text+"="+b.Attrs["role"])
+			}
+		}
+		if len(roles) < 2 || roles[len(roles)-1] != "Alice=signature" || strings.HasSuffix(roles[len(roles)-2], "=signature") {
+			t.Errorf("%s: paragraphs %q", name, roles)
+		}
+	}
+}

@@ -166,6 +166,8 @@ it.
 |---|---|
 | `-format` | `json` (the default), `markdown` or `text` |
 | `-o file` | write to the file instead of standard output |
+| `-images` | sets `Options.Images`: `meta` (the default: a block for each picture, with its size and description), `data` (their bytes too) or `none` (no block; a picture's description is kept as a note); see image/\* under Bodies. It reaches the extractors of embedded documents too, so the pictures of a body or attachment handed to go-fast-html or go-fast-rtf follow it |
+| `-spans` | sets `Options.Spans`: report bold, italic and the like, and links, as spans. This library reads no formatting and its own blocks have no spans; the option reaches the bodies and attachments the command hands to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read), whose blocks then have them |
 | `-parts n`, `-parts a-b` | read only these messages, by number (a mailbox's messages count from 1) |
 | `-charset` | sets `Extractor.Charset`: the character set of text that declares none and is not UTF-8, used instead of the one recognised from its bytes; also for an HTML, text or CSV attachment whose set go-fast-html cannot determine |
 | `-password` | sets `Options.Password`, which reaches every extractor the command runs, those of embedded documents included; none of the formats the command reads (this library, go-fast-html, go-fast-rtf) uses it today |
@@ -196,7 +198,18 @@ Markdown); an HTML-only message's text is therefore in its child.
 
 The kinds `-stored` accepts are core's `gofastcore.StoredKindNames()`,
 which include those go-fast-html (`manifest_item`, `stylesheet`) and
-go-fast-rtf (`custom_property`) write; this library writes none itself.
+go-fast-rtf (`custom_property`) write. This library writes none with
+go-fast-core v0.8.1, the version it is built with. The text a multipart
+body holds outside its parts (the MIME preamble and epilogue, such as
+"This is a multi-part message in MIME format.") is text no mail program
+shows, and belongs with stored data: its notes are marked
+`Attrs["stored"] = "outside_parts"`, and Markdown and text then leave
+them out unless `-stored` or `-stored=outside_parts` is given, as soon
+as the go-fast-core of the build lists that kind
+(`gofastcore.StoredKindNames()`). v0.8.1 does not list it, and
+`Validate` refuses a kind core does not list, so with v0.8.1 the notes
+carry no stored kind and Markdown and text print them, as before. JSON
+has the notes either way.
 An HTML body's `<!-- comments -->` are stored `markup_comment` by
 go-fast-html: left out by default, shown with `-stored=markup_comment` or
 `-stored`. HTML that an Outlook message keeps
@@ -272,6 +285,25 @@ given more than once has its values joined by `\n`). For `.msg`, `Extra`
 holds the transport headers Outlook keeps, `message-class` and
 `message-id`; for a TNEF stream, `message-class` and `message-id`.
 
+The `Date` header is read as RFC 5322 writes it (section 3.3, and the
+obsolete forms of section 4.3), and `Created` keeps the offset it gives.
+The result does not depend on the machine's time zone: a zone given by
+name is read only where the RFC defines the name, at the offset the RFC
+gives it (`UT` and `GMT` +0000, `EST` -0500, `EDT` -0400, `CST` -0600,
+`CDT` -0500, `MST` -0700, `MDT` -0600, `PST` -0800, `PDT` -0700), or
+where it is `UTC` (+0000: not in the RFC's list, but a name with one
+meaning), in any case of letters, and the military zones of one letter
+(`A` to `I`, `K` to `Z`) as +0000, as the RFC says of them. A date with
+any other zone name (`CET`, `BST`, `IST`: names whose offset depends on
+where they are used; `GMT+1` and the like, which as the name of a zone
+is also an hour behind UTC), with no zone, or in another form
+(`14/12/2026 10:00`, `2026-12-14T10:00:00Z`) is not read: `Created` is
+left empty, the value stays as written in `Extra["date"]` and in the
+headers block, and the message carries `input.repaired` (info), in the
+words go-fast-ooxml and go-fast-pdf use for a date they cannot read. In a
+mailbox the metadata is the file's and no message's `Date` is read; an
+Outlook message's date is a property stored in UTC.
+
 ### Bodies
 
 - **text/plain** becomes blocks. Paragraphs are separated by blank lines;
@@ -280,7 +312,13 @@ holds the transport headers Outlook keeps, `message-class` and
   3676) is joined, with space-stuffing and `delsp` undone. Lines quoted
   with `>` are `quote` blocks whose `Level` is the depth of quoting. The
   signature, after a line `-- `, is kept as paragraphs with
-  `Attrs["role"] = "signature"`. A text/plain part with `Content-Disposition:
+  `Attrs["role"] = "signature"`. A line `--` without the space after it
+  is taken as the separator too, as mail programs and gateways that
+  strip the space at a line's end leave it: the first line that is `-- `
+  or `--` and is not quoted begins the signature, and the line itself
+  gives no block. The same rule runs wherever text is read as a plain
+  body: on a calendar's `DESCRIPTION` and `COMMENT` and a contact's
+  `NOTE` too. A text/plain part with `Content-Disposition:
   inline` after the first is extracted the same way.
 - **text/html** goes to `ExtractChild`.
 - **multipart/alternative**: the first text/plain alternative gives the
@@ -326,7 +364,17 @@ holds the transport headers Outlook keeps, `message-class` and
   HTML are the page's resources: extracted as embedded documents and not
   named on the `Attachments:` line, as a mail program shows them in the
   page and not as attachments. A part the HTML does not refer to, or one
-  with `Content-Disposition: attachment`, is named there.
+  with `Content-Disposition: attachment`, is named there. A `cid:`
+  address refers to the part whose `Content-ID` it is, exactly, once its
+  percent escapes are undone (RFC 2392), as go-fast-html reads a saved
+  web page: `cid:logo10@x` does not refer to a part `<logo1>`, and
+  `cid:photo%201@x` refers to `<photo 1@x>`. The addresses are taken
+  from the HTML as it is written, each to the end of the attribute value
+  it is in (the matching quote, else white space or `>`; the `)` of a
+  style sheet's `url( )`); character references in an address (`&#64;`)
+  are not decoded, where go-fast-html, which reads the page's elements,
+  decodes them. The HTML is read once for this, however many parts the
+  body has.
 - **winmail.dat** (`application/ms-tnef`, or a part of that name, that
   begins with the TNEF signature; [MS-OXTNEF]) is where Outlook puts a
   message's RTF body and its attachments. It is read by this library,
@@ -370,7 +418,12 @@ holds the transport headers Outlook keeps, `message-class` and
 - **Outlook:** `PR_BODY` gives the blocks; `PR_HTML` (as `text/html`, with
   the charset of `PR_INTERNET_CPID`) and `PR_RTF_COMPRESSED`, decompressed,
   (as `application/rtf`) go to `ExtractChild`, with `email.alternatives`
-  when there is more than one.
+  when there is more than one. A compressed RTF body that is cut short
+  (its stream has fewer bytes than its header states, or ends before the
+  size of RTF its header states) is handed on as far as it goes, and the
+  message carries `input.repaired` with the bytes there and the bytes
+  stated; go-fast-rtf says of the RTF itself that it ends inside a
+  group.
 
 ### Character sets
 
@@ -468,7 +521,10 @@ nested in it other than alarms (`AVAILABLE`), gives:
    value that does not parse stays as written. A line `Attachments: ...`
    names the inline attachments.
 3. `DESCRIPTION` and `COMMENT`, each in file order, as paragraphs split at
-   blank lines with their line breaks kept, as a plain body.
+   blank lines with their line breaks kept, as a plain body: quoted
+   lines and the signature separator (a line `-- ` or `--`) are read in
+   them as in a message's text, so what follows such a line has
+   `Attrs["role"] = "signature"`.
 4. Embedded documents: `X-ALT-DESC;FMTTYPE=text/html` (Outlook's HTML
    description) as `text/html; charset=utf-8`, with `email.alternatives`
    when there is a DESCRIPTION too; an `ATTACH` with inline data, named by
@@ -571,7 +627,9 @@ own:
   provenance. Headers are in `Metadata.Extra` (a single message) or a
   `note` of type `headers` (a mailbox); the preamble and epilogue are
   `note`s of type `mime_preamble` and `mime_epilogue`. Whatever their
-  length or content.
+  length or content. (Being stored data, which the preamble and epilogue
+  are to be marked as once go-fast-core lists the kind, see `-stored`
+  above, is no display reason either.)
 - A text/plain body declares nothing about display.
 - HTML and RTF bodies, and every attachment, go to `ExtractChild`; their
   extractor reports what their format declares.
@@ -610,7 +668,7 @@ severity is the highest of theirs.
 | `text.unmapped_glyphs` | A character set not decoded, bytes not valid in the one declared, or bytes outside ASCII in text that declares no set and whose set is not certain |
 | `text.encoding_detected` | Text that declares no character set (or US-ASCII) and is not UTF-8 was read in the set recognised from its bytes, which the message names; one warning per message, listing the sets when there are several |
 | `text.control_characters_removed` | Control characters with no meaning as text were removed from the message (info): from its body (text/plain, an Outlook body, stored text), the values of its header fields (every field, the Message-ID included; for an Outlook message, its subject, names and addresses, transport headers and message id) and image descriptions, after decoding. Tab and line ends are not counted; file names, the `From ` line of a mailbox and a TNEF stream's message id are not counted. The message gives the count. Terminal colour codes in build logs are the usual source: their ESC is removed |
-| `input.repaired` | A header section ended by a line that is not a header; lines of a delivery status report that are not header fields, read as text (info); a multipart body without closing boundary or without any boundary; base64 with characters outside its alphabet; a part whose transfer encoding is not base64, quoted-printable, 7bit, 8bit or binary, read as it is (severity warning: its text may be wrong); an unreadable compressed RTF body; a damaged TNEF stream (cut short, a wrong checksum, an unreadable property list); an Outlook compound file whose short streams cannot be read (the properties in them are missing; severity error); an Outlook property stream the compound file cannot give in full, as one that states more bytes than the file has or whose sectors lie past the file's end (what cannot be read is missing; severity error; the streams named by their paths, once per part); in a calendar or contact list, an unmatched `END`, a missing `END`, lines that are not content lines (see Content lines) |
+| `input.repaired` | A header section ended by a line that is not a header; a `Date` header that is not a date that can be read, kept as written in `Metadata.Extra["date"]` (info; a single message); lines of a delivery status report that are not header fields, read as text (info); a multipart body without closing boundary or without any boundary; base64 with characters outside its alphabet; a part whose transfer encoding is not base64, quoted-printable, 7bit, 8bit or binary, read as it is (severity warning: its text may be wrong); an unreadable compressed RTF body; a compressed RTF body cut short, read as far as it goes (the stream has fewer bytes than the compressed size its header states, or gives fewer bytes of RTF than the raw size it states; the message gives both counts; severity warning); a damaged TNEF stream (cut short, a wrong checksum, an unreadable property list); an Outlook compound file whose short streams cannot be read (the properties in them are missing; severity error); an Outlook property stream the compound file cannot give in full, as one that states more bytes than the file has or whose sectors lie past the file's end (what cannot be read is missing; severity error; the streams named by their paths, once per part); in a calendar or contact list, an unmatched `END`, a missing `END`, lines that are not content lines (see Content lines) |
 | `input.external_reference` | An Outlook attachment by reference names a file outside the message; a `message/external-body` part names content elsewhere (its URL or file is in the message; nothing is fetched); a calendar's `ATTACH` or a card's `PHOTO` or `LOGO` is given by a URI. Worded by go-fast-core's `ExternalReferenceMessage`, as in every go-fast library (each format has one of the three kinds): `1 reference to a file or address outside the document (an attachment's path: "C:\\a.doc"); nothing was fetched`, or `2 references to files or addresses outside the document (attachments' paths: "C:\\a.doc"; "C:\\b.doc"); nothing was fetched`. The number is of places, as core's README counts them: each attachment, part or property that refers outside counts, the same path or address given twice counting twice; the first eight distinct values are named, followed by "and others" when there are more. The count has no bound |
 | `input.unread_content` | An Outlook calendar item (an appointment or a meeting request, response or cancellation), task, contact or contact list, in an Outlook message or a TNEF stream, whose details are in named properties, which are not read: its time and place, its dates and status, its addresses and numbers, its members. One warning for the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library: "1 calendar item's time and place". The item is known by its message class (`IPM.Appointment`, `IPM.Schedule.Meeting.*`, `IPM.Task`, `IPM.TaskRequest.*`, `IPM.Contact`, `IPM.DistList`, and a recurring meeting's exception, `IPM.OLE.CLASS.{00061055-0000-0000-C000-000000000046}`); a message of another class, or one with no named properties, says nothing |
 | `limit.exceeded` (error) | Any limit below, and the fixed bounds after it |

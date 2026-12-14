@@ -13,12 +13,16 @@
 // component is skipped; a component with no END ends where the END of a
 // component around it is, or at the end of the input; a line that is not
 // a content line (no colon, or no name before it) continues the property
-// before it; a quoted-printable soft line break does not continue onto a
+// before it (a run of such lines is gathered in one buffer, so the time is
+// in proportion to their bytes); a quoted-printable soft line break does not continue onto a
 // BEGIN line or the END line of an open component. Two bounds hold: components nested deeper than MaxDepth are
 // skipped, and a logical line longer than MaxLine is cut.
 package vobj
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // MaxDepth bounds how deeply components nest. A component that would be
 // deeper is skipped with everything in it, and counted in
@@ -158,6 +162,13 @@ type Parser struct {
 	stack   []open
 	skip    int       // depth inside a skipped component, 0 when none
 	pending *Property // the last property, until the next line shows whether it continues
+	// joined, while joining, is the pending property's value with the
+	// lines that continue it: the value's string is made of it once, when
+	// the property is given (flush).
+	joined  []byte
+	joining bool
+	ctx     context.Context // see SetContext
+	steps   int             // logical lines read
 	queue   []Event
 	qi      int
 	last    int // end of the content of the last logical line read
@@ -177,7 +188,18 @@ func NewParser(src []byte) *Parser {
 	return p
 }
 
-// Next returns the next event, and false at the end of the input.
+// SetContext makes the parser stop when ctx ends: Next then returns false
+// before the end of the input, within ctxEvery logical lines, also where
+// the lines give no event (a run of lines that are not content lines).
+// The caller tells the two ends apart by ctx.Err().
+func (p *Parser) SetContext(ctx context.Context) { p.ctx = ctx }
+
+// ctxEvery is how many logical lines are read between two looks at the
+// context.
+const ctxEvery = 256
+
+// Next returns the next event, and false at the end of the input, or
+// when the context given to SetContext has ended.
 func (p *Parser) Next() (Event, bool) {
 	for {
 		if p.qi < len(p.queue) {
@@ -190,6 +212,10 @@ func (p *Parser) Next() (Event, bool) {
 		if p.done {
 			return Event{}, false
 		}
+		if p.ctx != nil && p.steps%ctxEvery == 0 && p.ctx.Err() != nil {
+			return Event{}, false
+		}
+		p.steps++
 		p.step()
 	}
 }
@@ -220,7 +246,10 @@ func (p *Parser) step() {
 		}
 		p.Problems.NotLines++
 		if p.pending != nil {
-			p.pending.Value += "\n" + string(line)
+			if !p.joining {
+				p.joined, p.joining = append(p.joined[:0], p.pending.Value...), true
+			}
+			p.joined = append(append(p.joined, '\n'), line...)
 			p.pending.Length = end - p.pending.Offset
 			p.pending.Cut = p.pending.Cut || cut
 			return
@@ -284,6 +313,9 @@ func (p *Parser) closeTo(n, end int, missing bool) {
 // flush queues the pending property.
 func (p *Parser) flush() {
 	if p.pending != nil {
+		if p.joining {
+			p.pending.Value, p.joining = string(p.joined), false
+		}
 		p.queue = append(p.queue, Event{Kind: Prop, Prop: p.pending, Depth: len(p.stack)})
 		p.pending = nil
 	}
