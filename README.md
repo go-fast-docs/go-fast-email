@@ -298,7 +298,13 @@ Outlook message's date is a property stored in UTC.
   3676) is joined, with space-stuffing and `delsp` undone. Lines quoted
   with `>` are `quote` blocks whose `Level` is the depth of quoting. The
   signature, after a line `-- `, is kept as paragraphs with
-  `Attrs["role"] = "signature"`. A text/plain part with `Content-Disposition:
+  `Attrs["role"] = "signature"`. A line `--` without the space after it
+  is taken as the separator too, as mail programs and gateways that
+  strip the space at a line's end leave it: the first line that is `-- `
+  or `--` and is not quoted begins the signature, and the line itself
+  gives no block. The same rule runs wherever text is read as a plain
+  body: on a calendar's `DESCRIPTION` and `COMMENT` and a contact's
+  `NOTE` too. A text/plain part with `Content-Disposition:
   inline` after the first is extracted the same way.
 - **text/html** goes to `ExtractChild`.
 - **multipart/alternative**: the first text/plain alternative gives the
@@ -501,7 +507,10 @@ nested in it other than alarms (`AVAILABLE`), gives:
    value that does not parse stays as written. A line `Attachments: ...`
    names the inline attachments.
 3. `DESCRIPTION` and `COMMENT`, each in file order, as paragraphs split at
-   blank lines with their line breaks kept, as a plain body.
+   blank lines with their line breaks kept, as a plain body: quoted
+   lines and the signature separator (a line `-- ` or `--`) are read in
+   them as in a message's text, so what follows such a line has
+   `Attrs["role"] = "signature"`.
 4. Embedded documents: `X-ALT-DESC;FMTTYPE=text/html` (Outlook's HTML
    description) as `text/html; charset=utf-8`, with `email.alternatives`
    when there is a DESCRIPTION too; an `ATTACH` with inline data, named by

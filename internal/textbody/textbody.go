@@ -7,8 +7,16 @@
 // format=flowed (RFC 3676), are lines joined.
 //
 // Lines quoted with ">" are quote blocks with the depth of their quoting.
-// The signature, which follows a line "-- ", is kept as paragraphs marked
-// with Attrs["role"] = "signature".
+// The signature, which follows a line "-- " (RFC 3676, section 4.3), is
+// kept as paragraphs marked with Attrs["role"] = "signature". A line "--"
+// without the space after it is taken as the separator too: mail programs
+// and gateways that strip the space at the end of a line leave it so. It
+// is the first such line that is not quoted; the line itself gives no
+// block, and everything after it is the signature.
+//
+// The same rules read every text this library gives as a plain body's: a
+// calendar's DESCRIPTION and COMMENT and a contact's NOTE too, so a line
+// "-- " or "--" in one of them begins a signature there as well.
 package textbody
 
 import (

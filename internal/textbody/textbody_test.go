@@ -46,6 +46,19 @@ func TestPlain(t *testing.T) {
 	})
 }
 
+// A line "--" without the space after it is the signature separator too,
+// as "-- " is: the first one that is not quoted. This is what the package
+// comment and the README say.
+func TestSeparatorWithoutSpace(t *testing.T) {
+	got, _ := Blocks(nil, "Body.\n\n> --\n> quoted\n\n--\nAlice\n\n-- \nExample Ltd\n", Options{}, all)
+	check(t, got, []want{
+		{gofastcore.KindParagraph, 0, "Body.", ""},
+		{gofastcore.KindQuote, 1, "--\nquoted", ""},
+		{gofastcore.KindParagraph, 0, "Alice", RoleSignature},
+		{gofastcore.KindParagraph, 0, "--\nExample Ltd", RoleSignature},
+	})
+}
+
 func TestFlowed(t *testing.T) {
 	text := "This is a long \nparagraph that \nflows.\n\n> quoted that \n> flows\n>> \n-- \nsig"
 	got, _ := Blocks(nil, text, Options{Flowed: true}, all)
