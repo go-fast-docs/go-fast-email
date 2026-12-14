@@ -41,8 +41,10 @@ func TestRelatedRefsReadOnce(t *testing.T) {
 		t.Error("referred to by no HTML")
 	}
 	rel.html = append(rel.html, []byte(`<img src=cid:a>`))
-	if !rel.refers("a") || !rel.refers("a") || rel.scanned != len(rel.html[0]) {
-		t.Errorf("HTML after a lookup: %d bytes read", rel.scanned)
+	first := rel.refers("a")
+	again := rel.refers("a")
+	if !first || !again || rel.scanned != len(rel.html[0]) {
+		t.Errorf("HTML after a lookup: referred to %v, then %v; %d bytes read", first, again, rel.scanned)
 	}
 }
 
