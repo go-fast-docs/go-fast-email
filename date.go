@@ -7,9 +7,10 @@ import (
 )
 
 // zoneOffsets are the zone names RFC 5322, section 4.3, defines, each at
-// the offset the RFC gives it.
+// the offset the RFC gives it, and UTC, which the RFC does not list: the
+// name has one meaning, and net/mail reads it as +0000 on every machine.
 var zoneOffsets = map[string]string{
-	"UT": "+0000", "GMT": "+0000",
+	"UT": "+0000", "GMT": "+0000", "UTC": "+0000",
 	"EST": "-0500", "EDT": "-0400",
 	"CST": "-0600", "CDT": "-0500",
 	"MST": "-0700", "MDT": "-0600",
@@ -21,13 +22,17 @@ var zoneOffsets = map[string]string{
 // machine: its zone is the offset the header gives, never the machine's.
 //
 // A zone given as an offset is read by net/mail. A zone given by name is
-// read only where RFC 5322 defines the name (zoneOffsets, in any case of
-// letters), at the offset the RFC gives it, and for the military zones
-// of one letter (A to I, K to Z) as +0000: the RFC says that they were
-// defined in a non-standard way and are to be taken as -0000, which is
-// UTC. Any other name (CET, UTC) makes the date one that cannot be read:
-// net/mail would give such a name the offset it has in the machine's own
-// time zone, and no offset where the machine does not know it.
+// read only where RFC 5322 defines the name, or where it is UTC
+// (zoneOffsets, in any case of letters), at that offset, and for the
+// military zones of one letter (A to I, K to Z) as +0000: the RFC says
+// that they were defined in a non-standard way and are to be taken as
+// -0000, which is UTC. Any other name (CET, BST, IST) makes the date one
+// that cannot be read: net/mail would give such a name the offset it has
+// in the machine's own time zone, and no offset where the machine does
+// not know it. "GMT+1" and the like are not read either: net/mail reads
+// them the same on every machine but moves the clock by the offset (10:00
+// GMT+1 as 11:00 at +01:00), and as the name of a zone GMT+1 is also an
+// hour behind UTC (POSIX).
 func parseDate(s string) (time.Time, bool) {
 	fixed := func(t time.Time) (time.Time, bool) {
 		_, offset := t.Zone()

@@ -28,6 +28,10 @@ func TestDateHeader(t *testing.T) {
 		{"Mon, 14 Dec 2026 10:00:00 GMT", "2026-12-14T10:00:00Z"},
 		{"Mon, 14 Dec 2026 10:00:00 gmt", "2026-12-14T10:00:00Z"},
 		{"Mon, 14 Dec 2026 10:00:00 GMT (a-comment)", "2026-12-14T10:00:00Z"},
+		// UTC is not in the RFC's list; it has one meaning.
+		{"Mon, 14 Dec 2026 10:00:00 UTC", "2026-12-14T10:00:00Z"},
+		{"Mon, 14 Jun 2026 10:00:00 utc", "2026-06-14T10:00:00Z"},
+		{"Mon, 14 Dec 2026 10:00:00 UTC (UTC)", "2026-12-14T10:00:00Z"},
 		{"Mon, 14 Dec 2026 10:00:00 EST", "2026-12-14T10:00:00-05:00"},
 		{"Mon, 14 Jun 2026 10:00:00 EDT", "2026-06-14T10:00:00-04:00"},
 		{"Mon, 14 Dec 2026 10:00:00 CST", "2026-12-14T10:00:00-06:00"},
@@ -47,9 +51,13 @@ func TestDateHeader(t *testing.T) {
 		// Any other name.
 		{"Mon, 14 Jun 2026 10:00:00 CEST", ""},
 		{"Mon, 14 Dec 2026 10:00:00 CET", ""},
-		{"Mon, 14 Dec 2026 10:00:00 UTC", ""},
 		{"Mon, 14 Dec 2026 10:00:00 JST", ""},
+		{"Mon, 14 Dec 2026 10:00:00 BST", ""},
+		{"Mon, 14 Dec 2026 10:00:00 IST", ""},
+		{"Mon, 14 Dec 2026 10:00:00 WAT", ""},
 		{"Mon, 14 Dec 2026 10:00:00 GMT+1", ""},
+		{"Mon, 14 Dec 2026 10:00:00 GMT-5", ""},
+		{"Mon, 14 Dec 2026 10:00:00 UTC+1", ""},
 		// No zone, and what is not a date of RFC 5322.
 		{"Mon, 14 Dec 2026 10:00:00", ""},
 		{"14/12/2026 10:00", ""},
@@ -58,8 +66,9 @@ func TestDateHeader(t *testing.T) {
 		{"yesterday", ""},
 	}
 	zones := []*time.Location{time.UTC,
-		time.FixedZone("EST", -5*3600), time.FixedZone("CEST", 2*3600), time.FixedZone("JST", 9*3600)}
-	for _, name := range []string{"America/New_York", "Europe/Paris", "America/Denver", "Australia/Sydney"} {
+		time.FixedZone("EST", -5*3600), time.FixedZone("CEST", 2*3600), time.FixedZone("JST", 9*3600),
+		time.FixedZone("UTC", 3600), time.FixedZone("GMT", 3600)}
+	for _, name := range []string{"America/New_York", "Europe/Paris", "America/Denver", "Australia/Sydney", "Europe/London", "Asia/Kolkata"} {
 		if l, err := time.LoadLocation(name); err == nil {
 			zones = append(zones, l)
 		}

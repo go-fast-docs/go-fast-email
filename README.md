@@ -290,10 +290,13 @@ obsolete forms of section 4.3), and `Created` keeps the offset it gives.
 The result does not depend on the machine's time zone: a zone given by
 name is read only where the RFC defines the name, at the offset the RFC
 gives it (`UT` and `GMT` +0000, `EST` -0500, `EDT` -0400, `CST` -0600,
-`CDT` -0500, `MST` -0700, `MDT` -0600, `PST` -0800, `PDT` -0700, in any
-case of letters), and the military zones of one letter (`A` to `I`, `K`
-to `Z`) as +0000, as the RFC says of them. A date with any other zone
-name (`CET`, `UTC`, `GMT+1`), with no zone, or in another form
+`CDT` -0500, `MST` -0700, `MDT` -0600, `PST` -0800, `PDT` -0700), or
+where it is `UTC` (+0000: not in the RFC's list, but a name with one
+meaning), in any case of letters, and the military zones of one letter
+(`A` to `I`, `K` to `Z`) as +0000, as the RFC says of them. A date with
+any other zone name (`CET`, `BST`, `IST`: names whose offset depends on
+where they are used; `GMT+1` and the like, which as the name of a zone
+is also an hour behind UTC), with no zone, or in another form
 (`14/12/2026 10:00`, `2026-12-14T10:00:00Z`) is not read: `Created` is
 left empty, the value stays as written in `Extra["date"]` and in the
 headers block, and the message carries `input.repaired` (info), in the
