@@ -714,7 +714,19 @@ func (r *reader) outlookBody(m *message, p *props) {
 	}
 	if hasRTF {
 		limit := min(r.e.maxMessage(), max(r.dec.Left(), 0))
-		out, err := rtfcp.Decompress(rtf, limit)
+		out, short, err := rtfcp.Decompress(rtf, limit)
+		if short.Any() {
+			// Read as far as it goes, and said: the RTF the child is made
+			// of ends early.
+			var what []string
+			if short.StreamStated != 0 {
+				what = append(what, fmt.Sprintf("the stream has %d of the %d bytes its header states", short.StreamGot, short.StreamStated))
+			}
+			if short.RawStated != 0 {
+				what = append(what, fmt.Sprintf("it gives %d of the %d bytes of RTF its header states", short.RawGot, short.RawStated))
+			}
+			m.warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, "the compressed RTF body is cut short ("+strings.Join(what, "; ")+"); it is read as far as it goes")
+		}
 		switch {
 		case errors.Is(err, rtfcp.ErrLimit):
 			m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the compressed RTF body decompresses to more than the limit; it is cut there")

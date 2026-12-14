@@ -8,6 +8,11 @@
 // two bytes (bit set) to a run of 2 to 17 bytes in a dictionary of 4096
 // bytes, which begins with a fixed text of RTF. A reference to the
 // dictionary's write position ends the data.
+//
+// A stream that is cut short is read as far as it goes, and Decompress
+// says so in a Short: the stream has fewer bytes than the compressed size
+// its header states, or what it gives ends before the raw size its header
+// states. The caller flags it. The CRC is not checked.
 package rtfcp
 
 import (
@@ -34,14 +39,30 @@ const (
 const prebuf = `{\rtf1\ansi\mac\deff0\deftab720{\fonttbl;}{\f0\fnil \froman \fswiss \fmodern \fscript \fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\colortbl\red0\green0\blue0` +
 	"\r\n" + `\par \pard\plain\f0\fs20\b\i\u\tab\tx`
 
+// Short says how a stream is cut short. The zero value: it is not.
+type Short struct {
+	// StreamStated, when not 0: the header states a stream of
+	// StreamStated bytes (its compressed size and the four bytes of that
+	// field), and the data is StreamGot bytes, fewer.
+	StreamGot, StreamStated int64
+	// RawStated, when not 0: the header states RawStated bytes of RTF,
+	// and the stream gave RawGot, fewer, before it ended (at the end of
+	// the data or at the end the data marks).
+	RawGot, RawStated int64
+}
+
+// Any reports whether the stream is cut short.
+func (s Short) Any() bool { return s.StreamStated != 0 || s.RawStated != 0 }
+
 // Decompress returns the RTF the data holds, at most limit bytes of it. It
 // stops at the end the data marks, at the end of the data, or at the raw
 // size the header states, whichever comes first; a stream that is cut
-// short gives what it holds. Data that would decompress to more than
-// limit is ErrLimit, with what came out before it.
-func Decompress(data []byte, limit int64) ([]byte, error) {
+// short gives what it holds, and short says by how much. Data that would
+// decompress to more than limit is ErrLimit, with what came out before
+// it; short then says nothing of the raw size.
+func Decompress(data []byte, limit int64) (out []byte, short Short, err error) {
 	if len(data) < 16 {
-		return nil, fmt.Errorf("%w: %d bytes", ErrFormat, len(data))
+		return nil, Short{}, fmt.Errorf("%w: %d bytes", ErrFormat, len(data))
 	}
 	le := binary.LittleEndian
 	compSize := int64(le.Uint32(data[0:]))
@@ -51,6 +72,8 @@ func Decompress(data []byte, limit int64) ([]byte, error) {
 	// The compressed size counts from the raw-size field.
 	if n := compSize - 12; n >= 0 && n < int64(len(body)) {
 		body = body[:n]
+	} else if n > int64(len(body)) {
+		short.StreamGot, short.StreamStated = int64(len(data)), compSize+4
 	}
 	switch kind {
 	case typeUncompressed:
@@ -58,13 +81,32 @@ func Decompress(data []byte, limit int64) ([]byte, error) {
 			body = body[:rawSize]
 		}
 		if int64(len(body)) > limit {
-			return append([]byte(nil), body[:limit]...), ErrLimit
+			return append([]byte(nil), body[:limit]...), short, ErrLimit
 		}
-		return append([]byte(nil), body...), nil
+		if int64(len(body)) < rawSize {
+			short.RawGot, short.RawStated = int64(len(body)), rawSize
+		}
+		return append([]byte(nil), body...), short, nil
 	case typeCompressed:
 	default:
-		return nil, fmt.Errorf("%w: type %#x", ErrFormat, kind)
+		return nil, Short{}, fmt.Errorf("%w: type %#x", ErrFormat, kind)
 	}
+	out = inflate(body, rawSize, limit)
+	if int64(len(out)) > rawSize {
+		out = out[:rawSize]
+	}
+	if int64(len(out)) > limit {
+		return out[:limit], short, ErrLimit
+	}
+	if int64(len(out)) < rawSize {
+		short.RawGot, short.RawStated = int64(len(out)), rawSize
+	}
+	return out, short, nil
+}
+
+// inflate decompresses body until the end it marks, its last byte, or one
+// byte past the smaller of rawSize and limit.
+func inflate(body []byte, rawSize, limit int64) []byte {
 	var dict [4096]byte
 	copy(dict[:], prebuf)
 	write := len(prebuf)
@@ -82,13 +124,13 @@ func Decompress(data []byte, limit int64) ([]byte, error) {
 				out = append(out, c)
 			} else {
 				if i+1 >= len(body) {
-					return out, nil
+					return out
 				}
 				ref := int(body[i])<<8 | int(body[i+1])
 				i += 2
 				offset, length := ref>>4, ref&15+2
 				if offset == write {
-					return trim(out, rawSize, limit)
+					return out
 				}
 				for k := 0; k < length; k++ {
 					c := dict[(offset+k)&4095]
@@ -98,19 +140,9 @@ func Decompress(data []byte, limit int64) ([]byte, error) {
 				}
 			}
 			if int64(len(out)) >= want {
-				return trim(out, rawSize, limit)
+				return out
 			}
 		}
 	}
-	return trim(out, rawSize, limit)
-}
-
-func trim(out []byte, rawSize, limit int64) ([]byte, error) {
-	if int64(len(out)) > rawSize {
-		out = out[:rawSize]
-	}
-	if int64(len(out)) > limit {
-		return out[:limit], ErrLimit
-	}
-	return out, nil
+	return out
 }

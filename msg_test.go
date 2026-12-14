@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +76,64 @@ func TestMsgDamagedStream(t *testing.T) {
 	doc, text = read(data[:len(data)-300])
 	if n := strings.Count(text, "Paragraph"); n == 0 || n >= 400 || !warned(doc, "(__substg1.0_1000001F: cfb: damaged compound file: a sector lies beyond the end of the file)") {
 		t.Errorf("file cut short: %d bytes of text, warnings %+v", len(text), doc.Parts[0].Warnings)
+	}
+}
+
+// An Outlook message whose compressed RTF body is cut short: the RTF is
+// handed on as far as it goes, and the message says so, with the bytes
+// that are there and those the stream's header states.
+func TestCompressedRTFCutShort(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString(`{\rtf1\ansi\deff0{\fonttbl{\f0\fswiss Arial;}}\pard `)
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&sb, "Clause %d of the agreement: the supplier delivers within thirty days.\\par\r\n", i)
+	}
+	sb.WriteString("Final clause: PAYMENT IS DUE ON RECEIPT.\\par}\r\n")
+	rtf := sb.String()
+	whole := rtfLiteral(rtf)
+	cut := whole[:len(whole)*6/10]
+	agrees := append([]byte(nil), cut...)
+	binary.LittleEndian.PutUint32(agrees[0:], uint32(len(agrees)-4))
+	// What the cut stream gives: eight bytes for every nine, after the
+	// header.
+	n := len(cut) - 16
+	gives := n/9*8 + max(n%9-1, 0)
+	for _, c := range []struct {
+		name   string
+		stream []byte
+		child  int
+		want   string
+	}{
+		{"whole", whole, len(rtf), ""},
+		{"cut", cut, gives, fmt.Sprintf("the compressed RTF body is cut short (the stream has %d of the %d bytes its header states; it gives %d of the %d bytes of RTF its header states); it is read as far as it goes", len(cut), len(whole), gives, len(rtf))},
+		{"cut, the stated size agrees", agrees, gives, fmt.Sprintf("the compressed RTF body is cut short (it gives %d of the %d bytes of RTF its header states); it is read as far as it goes", gives, len(rtf))},
+	} {
+		data := msgtest.Build(msgtest.Msg{Props: []msgtest.Prop{
+			{ID: 0x0037, Value: "Agreement"},
+			{ID: 0x001A, Value: "IPM.Note"},
+			{ID: 0x1009, Value: c.stream},
+		}})
+		var child []byte
+		doc := extract(t, string(data), &gofastcore.Options{Child: func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, o *gofastcore.Options) (*gofastcore.Document, error) {
+			child = make([]byte, size)
+			r.ReadAt(child, 0)
+			return nil, nil
+		}})
+		if len(child) != c.child || !strings.HasPrefix(rtf, string(child)) {
+			t.Errorf("%s: the child is %d bytes of RTF, want the first %d", c.name, len(child), c.child)
+		}
+		var got []string
+		for _, w := range doc.Parts[0].Warnings {
+			if w.Code == gofastcore.WarnInputRepaired {
+				if w.Severity != gofastcore.SeverityWarning {
+					t.Errorf("%s: severity %v", c.name, w.Severity)
+				}
+				got = append(got, w.Message)
+			}
+		}
+		if (c.want == "") != (len(got) == 0) || c.want != "" && got[0] != c.want {
+			t.Errorf("%s: input.repaired %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
