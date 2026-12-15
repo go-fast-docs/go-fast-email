@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
-	"github.com/go-fast-docs/go-fast-email/internal/clean"
 	"github.com/go-fast-docs/go-fast-email/internal/tnef"
 )
 
@@ -89,12 +88,12 @@ func (e *Extractor) tnefDocument(ctx context.Context, data []byte, opts *gofastc
 	r.head(m, subject, nil)
 	md := &r.doc.Metadata
 	md.Title = gofastcore.ExpandLigatures(subject)
-	if v := clean.Line(p.str(pidMessageClass)); v != "" {
+	if v := m.line(p.str(pidMessageClass)); v != "" {
 		md.Extra = map[string]string{"message-class": v}
 		p.named = t.Named > 0
 		m.outlookDetails(p, v)
 	}
-	if v := clean.Line(p.str(pidInternetMessageID)); v != "" {
+	if v := m.line(p.str(pidInternetMessageID)); v != "" {
 		if md.Extra == nil {
 			md.Extra = map[string]string{}
 		}

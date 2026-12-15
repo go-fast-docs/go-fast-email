@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	coreclean "github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
 	"github.com/go-fast-docs/go-fast-email/internal/textbody"
@@ -112,18 +113,22 @@ type message struct {
 	attached  []string
 	warned    map[string]bool
 	groups    map[string]*group
-	slots     []*slot                // one warning per code other than limit.exceeded
-	counts    []*group               // the warnCount groups
-	head      map[string]rfc822.Cuts // see headCuts
-	props     int                    // property readers made, in an Outlook message or TNEF stream
-	inline    bool                   // a single message: its headers go to the metadata
-	controls  int                    // control characters removed from its text
-	def       string                 // Extractor.Charset: the set of text that declares none
-	what      string                 // what the part is, for messages: "" (a message), "calendar", "contact list"
-	id        string                 // the Message-ID, the anchor of the message's blocks
-	rels      []*related             // the multipart/related bodies being read, outermost first
-	sibling   *related               // set for the entity read next: the related body it is a resource of
-	unlisted  bool                   // the part being read is one its HTML refers to by cid:: not an attachment
+	slots     []*slot                 // one warning per code other than limit.exceeded
+	counts    []*group                // the warnCount groups
+	head      map[string]rfc822.Cuts  // see headCuts
+	props     int                     // property readers made, in an Outlook message or TNEF stream
+	inline    bool                    // a single message: its headers go to the metadata
+	cleaned   clean.Counts            // what cleaning did to the text given (see line)
+	headN     map[string]clean.Counts // see beyond
+	nameN     clean.Counts            // what cleaning did to the name of the part being read, until the name is given (named)
+	atHead    bool                    // the part being read is the message itself, its header the message's
+	envelopeN clean.Counts            // what cleaning did to a mailbox message's "From " line
+	def       string                  // Extractor.Charset: the set of text that declares none
+	what      string                  // what the part is, for messages: "" (a message), "calendar", "contact list"
+	id        string                  // the Message-ID, the anchor of the message's blocks
+	rels      []*related              // the multipart/related bodies being read, outermost first
+	sibling   *related                // set for the entity read next: the related body it is a resource of
+	unlisted  bool                    // the part being read is one its HTML refers to by cid:: not an attachment
 }
 
 // related is a multipart/related body being read (RFC 2387): its root,
@@ -205,7 +210,7 @@ func cidRefs(h []byte, ids map[string]struct{}) {
 				end++
 			}
 		}
-		id := strings.TrimSpace(string(h[i:end]))
+		id := coreclean.TrimSpace(string(h[i:end]))
 		if u, err := url.PathUnescape(id); err == nil {
 			id = u
 		}
@@ -217,13 +222,15 @@ func cidRefs(h []byte, ids map[string]struct{}) {
 }
 
 // contentID returns the identifier a Content-ID header gives, without its
-// angle brackets, as go-fast-html's MHTML reads it.
-func contentID(h rfc822.Header) string {
+// angle brackets, as go-fast-html's MHTML reads it, and what cleaning did
+// to it.
+func contentID(h rfc822.Header) (string, clean.Counts) {
 	v, ok := h.Get("Content-ID")
 	if !ok {
-		return ""
+		return "", clean.Counts{}
 	}
-	return strings.Trim(clean.Line(rfc822.DecodeRaw(v, nil)), "<> \t")
+	id, n := clean.LineN(rfc822.DecodeRaw(v, nil))
+	return strings.Trim(id, "<> \t"), n
 }
 
 // decoding is how the message's header text is decoded.
@@ -231,20 +238,36 @@ func (m *message) decoding() *rfc822.Decoding {
 	return &rfc822.Decoding{Default: m.def, Report: m.charsetReport()}
 }
 
-// text is clean.Text for text that is output: it counts the control
-// characters removed.
-func (m *message) text(s string) string {
-	t, n := clean.TextN(s)
-	m.controls += n
+// line is clean.Line for text that is given whatever follows (a value of
+// the metadata): it counts what cleaning did to it. Only text given is
+// counted, once for each text of the file however often it is given: text
+// that a limit or a bound may leave out is cleaned with clean.LineN or
+// clean.TextN, and its counts added to m.cleaned where it is given.
+func (m *message) line(s string) string {
+	t, n := clean.LineN(s)
+	m.cleaned.Add(n)
 	return t
 }
 
-// line is clean.Line for text that is output (a header value, a
-// subject, a name): it counts the control characters removed.
-func (m *message) line(s string) string {
-	t, n := clean.LineN(s)
-	m.controls += n
-	return t
+// beyond returns what to count of n, what cleaning did to a value read
+// from the header field key of the part being read. Where the part is the
+// message itself, the field was counted with the message's header: the
+// value then counts what was found beyond that, as a name written in
+// RFC 2231's percent escapes has it.
+func (m *message) beyond(key string, n clean.Counts) clean.Counts {
+	if !m.atHead {
+		return n
+	}
+	h := m.headN[key]
+	return clean.Counts{Removed: max(n.Removed-h.Removed, 0), Mapped: max(n.Mapped-h.Mapped, 0), Replaced: max(n.Replaced-h.Replaced, 0)}
+}
+
+// named counts what cleaning did to the name of the part being read,
+// which is given here, as its picture's or its embedded document's, the
+// first time.
+func (m *message) named() {
+	m.cleaned.Add(m.nameN)
+	m.nameN = clean.Counts{}
 }
 
 // warn raises a warning. limit.exceeded is raised once for each message
@@ -455,14 +478,14 @@ func (m *message) warnCount(code, key string, n int, text func(total int) string
 // A warning is rewritten only where it is still at its place: a part may
 // keep only so many warnings, and then it was never written.
 func (m *message) finish() {
-	if m.controls > 0 {
-		msg := strconv.Itoa(m.controls) + " control characters with no meaning as text were removed from the message"
-		if m.controls == 1 {
-			msg = "1 control character with no meaning as text was removed from the message"
-		}
+	where := "the " + m.whole()
+	if msg := gofastcore.ControlCharactersRemovedMessage(m.cleaned.Removed, where); msg != "" {
 		m.warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, msg)
-		m.controls = 0
 	}
+	if msg := gofastcore.C1ReadAsWindows1252Message(m.cleaned.Mapped, m.cleaned.Replaced, where); msg != "" {
+		m.warn(gofastcore.SeverityWarning, gofastcore.WarnTextC1ReadAsWindows1252, msg)
+	}
+	m.cleaned = clean.Counts{}
 	ws := m.part.Warnings
 	kept := func(at int, code, first string) bool {
 		return at < len(ws) && ws[at].Code == code && ws[at].Message == first
@@ -494,6 +517,14 @@ func (m *message) finish() {
 	}
 	m.slots, m.counts, m.groups = nil, nil, nil
 	m.part.Finish()
+}
+
+// whole names what the part is, for messages.
+func (m *message) whole() string {
+	if m.what == "" {
+		return "message"
+	}
+	return m.what
 }
 
 // things writes a count of a noun: "1 word", "2 words", "3 entries".
@@ -604,11 +635,12 @@ func (m *message) reference(s string) string {
 
 // fileName returns an attachment's file name as one line, cut in the
 // middle where it is longer than maxFileNameBytes so that its extension
-// is kept; a cut is reported.
-func (m *message) fileName(s string) string {
-	s = clean.Line(s)
+// is kept; a cut is reported. It returns as well what cleaning did to the
+// name as it is given, to be counted where it is (nameN).
+func (m *message) fileName(raw string) (string, clean.Counts) {
+	s, n := clean.LineN(raw)
 	if len(s) <= maxFileNameBytes {
-		return s
+		return s, n
 	}
 	m.warnCount(gofastcore.WarnLimitExceeded, "file names", 1, func(n int) string {
 		return fmt.Sprintf("attachment file names longer than %d bytes are cut to %d by leaving out the middle and keeping the extension (%s)", maxFileNameBytes, maxFileNameBytes, things(n, "name"))
@@ -618,7 +650,12 @@ func (m *message) fileName(s string) string {
 		ext = s[i:]
 	}
 	const mark = "\u2026" // HORIZONTAL ELLIPSIS
-	return clean.Cut(s, maxFileNameBytes-len(ext)-len(mark)) + mark + ext
+	head := clean.Cut(s, maxFileNameBytes-len(ext)-len(mark))
+	if n != (clean.Counts{}) {
+		n = clean.LinePart(raw, 0, len(head))
+		n.Add(clean.LinePart(raw, len(s)-len(ext), len(s)))
+	}
+	return head + mark + ext, n
 }
 
 // take takes n bytes from the text budget, and warns once when it is
@@ -629,12 +666,8 @@ func (r *reader) take(m *message, n int) bool {
 	}
 	if !r.text.Take(n) {
 		m.cut = true
-		what := m.what
-		if what == "" {
-			what = "message"
-		}
 		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			gofastcore.TextLimitMessage("the "+what+" is cut off there; embedded documents from there on are listed, not read"))
+			gofastcore.TextLimitMessage("the "+m.whole()+" is cut off there; embedded documents from there on are listed, not read"))
 		return false
 	}
 	return true
@@ -741,8 +774,12 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 		} else {
 			m.cuts(c)
 		}
-		v := m.line(d)
-		fields = append(fields, headerText{key, clean.Line(f.Name), v})
+		v, n := clean.LineN(d)
+		ht := headerText{key: key, name: clean.Line(f.Name), value: v, n: n}
+		if n != (clean.Counts{}) {
+			ht.raw = d
+		}
+		fields = append(fields, ht)
 	}
 	get := func(key string) []string {
 		var out []string
@@ -768,9 +805,10 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 	}
 	before := len(m.part.Blocks)
 	headersAt := r.head(m, subject, lines)
+	headed := subject != "" && len(m.part.Blocks) > before && m.part.Blocks[before].Kind == gofastcore.KindHeading
 	if m.placed {
 		// The heading and the headers block stand where their fields do.
-		if subject != "" && len(m.part.Blocks) > before && m.part.Blocks[before].Kind == gofastcore.KindHeading {
+		if headed {
 			if s, e, ok := fieldSpan(h, fields, func(k string) bool { return k == "subject" }); ok {
 				m.locate(&m.part.Blocks[before], s, e)
 			}
@@ -800,6 +838,10 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 				yield(f.key, f.value)
 			}
 		})
+		// Every field is given there, in full.
+		for _, f := range fields {
+			m.countField(f)
+		}
 	}
 	if !m.inline {
 		// In a mailbox the metadata is the file's, so the headers that are
@@ -813,7 +855,9 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 				unshown = append(unshown, headerField{f.name, f.name + ": " + f.value, f.value})
 			}
 		}
-		if r.headersNote(m, unshown) && m.placed {
+		noted := r.headersNote(m, unshown)
+		m.countFields(fields, headed, headersAt >= 0, noted)
+		if noted && m.placed {
 			// From the "From " line, where there is one, to the last
 			// field not shown.
 			s, e, ok := fieldSpan(h, fields, func(k string) bool { return !isShown(k) })
@@ -833,6 +877,62 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 
 	r.entity(m, h, raw[bodyAt:], bodyAt, 0, false, "text/plain")
 	r.tail(m, headersAt)
+}
+
+// countField counts what cleaning did to a field of the message's header,
+// given in full.
+func (m *message) countField(f headerText) {
+	if f.n == (clean.Counts{}) {
+		return
+	}
+	m.cleaned.Add(f.n)
+	if strings.HasPrefix(f.key, "content-") {
+		if m.headN == nil {
+			m.headN = map[string]clean.Counts{}
+		}
+		if _, ok := m.headN[f.key]; !ok { // the first is the one read (Header.Get)
+			m.headN[f.key] = f.n
+		}
+	}
+}
+
+// countFields counts what cleaning did to the header of a mailbox's
+// message, where the limit on text can leave a field out: those of the
+// heading, of the headers block and of the note of the others, where each
+// was made. A field with no text is in none of the first two.
+func (m *message) countFields(fields []headerText, heading, headers, note bool) {
+	if note {
+		m.cleaned.Add(m.envelopeN)
+	}
+	at, id := 0, false
+	for _, f := range fields {
+		switch {
+		case f.key == "subject":
+			if f.value == "" {
+				continue
+			}
+			switch {
+			case heading:
+				m.countField(f)
+			case f.n != (clean.Counts{}) && at < maxNameBytes:
+				// The part's name has the start of the subject all the
+				// same.
+				m.cleaned.Add(clean.LinePart(f.raw, 0, len(clean.Cut(f.value, maxNameBytes-at))))
+			}
+			at += len(f.value) + 1
+		case isShown(f.key):
+			if headers && f.value != "" {
+				m.countField(f)
+			}
+		case note:
+			m.countField(f)
+		case f.key == "message-id" && !id && f.value != "":
+			// The blocks have it as their anchor.
+			if id = true; heading || headers {
+				m.cleaned.Add(f.n)
+			}
+		}
+	}
 }
 
 // headerKeys are the names of the header fields mail most often has, in
@@ -937,7 +1037,7 @@ func (r *reader) headersNote(m *message, fields []headerField) bool {
 // -1 if there is none.
 func (r *reader) head(m *message, subject string, lines []string) int {
 	if subject != "" {
-		m.part.Name = gofastcore.ExpandLigatures(clean.Cut(subject, maxNameBytes))
+		m.part.Name = strings.TrimSpace(gofastcore.ExpandLigatures(clean.Cut(subject, maxNameBytes)))
 		if len(subject) > maxNameBytes {
 			m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("the part name, made from a subject of %d bytes, is cut to %d bytes (the heading has the subject in full)", len(subject), maxNameBytes))
 		}
@@ -1075,14 +1175,16 @@ func (r *reader) entity(m *message, h rfc822.Header, body []byte, at int, depth 
 		disposition, dparams, c = rfc822.Params(v, report)
 		m.cuts(m.headCuts(depth, "content-disposition", c))
 	}
-	name := dparams["filename"]
+	m.atHead = depth == 0
+	name, nameKey := dparams["filename"], "content-disposition"
 	if name == "" {
-		name = params["name"]
+		name, nameKey = params["name"], "content-type"
 	}
-	name = m.fileName(name)
+	name, nameN := m.fileName(name)
+	nameN = m.beyond(nameKey, nameN)
 	cte := ""
 	if v, ok := h.Get("Content-Transfer-Encoding"); ok {
-		cte = strings.ToLower(strings.TrimSpace(rfc822.DecodeRaw(v, nil)))
+		cte = strings.ToLower(coreclean.TrimSpace(rfc822.DecodeRaw(v, nil)))
 	}
 	attachment := disposition == "attachment"
 
@@ -1105,7 +1207,9 @@ func (r *reader) entity(m *message, h rfc822.Header, body []byte, at int, depth 
 				func(count, list string) string {
 					return fmt.Sprintf("bodies of %s media types with no boundary (%s); read as text", count, list)
 				})
+			m.nameN = nameN
 			r.leaf(m, "text/plain", params, name, false, alt, body, false)
+			m.nameN = clean.Counts{}
 			return
 		}
 		r.multipart(m, mediatype, params, body, at, depth, alt)
@@ -1132,8 +1236,9 @@ func (r *reader) entity(m *message, h rfc822.Header, body []byte, at int, depth 
 	// The body as written, for the places of the blocks made of it.
 	m.body = bodySource{ok: body != nil, raw: body, size: len(body), at: at, cte: cte}
 	m.imageAt = 0 // a picture block is this part's, or none
-	defer func() { m.body = bodySource{at: -1} }()
-	cid := contentID(h)
+	m.nameN = nameN
+	defer func() { m.body, m.nameN = bodySource{at: -1}, clean.Counts{} }()
+	cid, cidN := contentID(h)
 	if rel != nil && !attachment && rel.refers(cid) {
 		// A resource of an HTML page the message shows (a picture of an
 		// HTML body): extracted, and not named as an attachment.
@@ -1151,7 +1256,7 @@ func (r *reader) entity(m *message, h rfc822.Header, body []byte, at int, depth 
 				m.cuts(c) // the message's own header is counted where it is read
 			}
 		}
-		r.image(m, mediatype, name, desc, cid, data)
+		r.image(m, mediatype, name, desc, cid, m.beyond("content-id", cidN), data)
 	}
 	// base64 and quoted-printable are decoded into a buffer of the
 	// part's own; any other part is a slice of the message, whose
@@ -1187,18 +1292,25 @@ const maxImageRef = 2048
 // stand, with the same location: type attribute, and the header field's
 // name in Attrs["attribute"], as go-fast-core has it for an image's
 // alternative text. A picture with no description gives nothing.
-func (r *reader) image(m *message, mediatype, name, desc, cid string, data []byte) {
+//
+// cidN is what cleaning did to cid, counted where the image has it as its
+// ID.
+func (r *reader) image(m *message, mediatype, name, descRaw, cid string, cidN clean.Counts, data []byte) {
 	none := r.opts.Images == gofastcore.ImagesNone
-	desc, controls := clean.LineN(desc)
-	text := gofastcore.ExpandLigatures(clean.Cut(desc, maxImageText))
+	desc, descN := clean.LineN(descRaw)
+	kept := strings.TrimSpace(clean.Cut(desc, maxImageText)) // no white space where it is cut
+	text := gofastcore.ExpandLigatures(kept)
 	if none && text == "" {
 		return
 	}
 	if !r.take(m, gofastcore.BlockCost+len(text)) {
 		return
 	}
+	if len(desc) > maxImageText && descN != (clean.Counts{}) {
+		descN = clean.LinePart(descRaw, 0, len(kept))
+	}
 	if text != "" {
-		m.controls += controls
+		m.cleaned.Add(m.beyond("content-description", descN))
 	}
 	if len(desc) > maxImageText {
 		m.warnCount(gofastcore.WarnLimitExceeded, "image text", 1, func(n int) string {
@@ -1225,6 +1337,9 @@ func (r *reader) image(m *message, mediatype, name, desc, cid string, data []byt
 				}
 				r.cids[ref] = sum
 				img.ID = ref
+				if strings.HasPrefix(ref, "cid:") { // not a hash of it
+					m.cleaned.Add(cidN)
+				}
 			}
 		}
 		img.Width, img.Height = imageSize(mediatype, data)
@@ -1237,6 +1352,7 @@ func (r *reader) image(m *message, mediatype, name, desc, cid string, data []byt
 	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: text, Image: img}
 	if name != "" {
 		b.Attrs = map[string]string{gofastcore.AttrName: name}
+		m.named()
 	}
 	if src := m.body; src.ok && src.at >= 0 {
 		// The picture's place: its part's body as written.
@@ -1374,8 +1490,7 @@ func (r *reader) plainText(m *message, label string, o textbody.Options, data []
 		m.charsetReport()(rfc822.NormalizeCharset(label), res)
 	}
 	if !m.placed || !m.body.ok || m.body.at < 0 {
-		text = m.text(text)
-		m.part.Blocks, _ = textbody.Blocks(m.part.Blocks, text, o, func(n int) bool { return r.take(m, n) })
+		r.textBlocks(m, text, o)
 		return
 	}
 	// Each block's place, taken back through the cleaning, the character
@@ -1393,7 +1508,7 @@ func (r *reader) plainText(m *message, label string, o textbody.Options, data []
 	}
 	m.body.raw = nil
 	decoded := text
-	text = m.text(decoded)
+	text, n := clean.TextN(decoded)
 	// The blocks begin and end with lines, which cleaning keeps: their
 	// places are found by counting lines where the line breaks are simple,
 	// and by stepping through the cleaning otherwise (its map holds a copy
@@ -1410,7 +1525,7 @@ func (r *reader) plainText(m *message, label string, o textbody.Options, data []
 	type span struct{ start, end int }
 	var spans []span
 	o.Spans = func(start, end int) { spans = append(spans, span{start, end}) }
-	m.part.Blocks, _ = textbody.Blocks(m.part.Blocks, text, o, func(n int) bool { return r.take(m, n) })
+	r.cleanBlocks(m, decoded, text, n, o)
 	for i, sp := range spans {
 		start := tmap.Source(cmap.Source(cstart(sp.start)))
 		end := tmap.End(cmap.Source(cend(sp.end)))
@@ -1419,6 +1534,40 @@ func (r *reader) plainText(m *message, label string, o textbody.Options, data []
 			spanCheck(checked, cte, label, m.def, res, start, max(end, start), m.part.Blocks[first+i].Text)
 		}
 	}
+}
+
+// textBlocks makes blocks of the text of a body, not yet cleaned, encoded
+// as o says, as far as the limit on text allows.
+func (r *reader) textBlocks(m *message, decoded string, o textbody.Options) {
+	text, n := clean.TextN(decoded)
+	if n == (clean.Counts{}) {
+		decoded = "" // not needed: let go where the text is a copy
+	}
+	r.cleanBlocks(m, decoded, text, n, o)
+}
+
+// cleanBlocks is textBlocks for text already cleaned: text, made of
+// decoded with the counts n. Where the limit on text cuts it, what
+// cleaning did after the last block made is not counted; decoded is
+// needed for that alone, where n is not zero.
+func (r *reader) cleanBlocks(m *message, decoded, text string, n clean.Counts, o textbody.Options) {
+	take := func(n int) bool { return r.take(m, n) }
+	if n == (clean.Counts{}) {
+		m.part.Blocks, _ = textbody.Blocks(m.part.Blocks, text, o, take)
+		return
+	}
+	given, spans := 0, o.Spans
+	o.Spans = func(start, end int) {
+		given = end
+		if spans != nil {
+			spans(start, end)
+		}
+	}
+	var cut bool
+	if m.part.Blocks, cut = textbody.Blocks(m.part.Blocks, text, o, take); cut {
+		n = clean.TextStart(decoded, given)
+	}
+	m.cleaned.Add(n)
 }
 
 // spanCheck, set by tests, is called with each body block's place in its
@@ -1502,7 +1651,8 @@ func (r *reader) multipart(m *message, mediatype string, params map[string]strin
 	// bytes are freed as soon as that part no longer needs them (once
 	// decoded from base64 or quoted-printable and handed on, or once a
 	// text body is decoded; see bodySource).
-	epilogue, epilogueSize := r.storedText(m, mp.Epilogue), len(mp.Epilogue)
+	epilogue, epilogueN := r.storedText(m, mp.Epilogue)
+	epilogueSize := len(mp.Epilogue)
 	epilogueStart := epilogueAt(at, body, mp.Epilogue)
 	more := mp.More
 	defaultType := "text/plain"
@@ -1569,7 +1719,7 @@ func (r *reader) multipart(m *message, mediatype string, params map[string]strin
 		root := 0
 		if start := strings.Trim(clean.Line(params["start"]), "<> \t"); start != "" {
 			for i, s := range subs {
-				if contentID(s.h) == start {
+				if id, _ := contentID(s.h); id == start {
 					root = i
 					break
 				}
@@ -1597,53 +1747,43 @@ func (r *reader) multipart(m *message, mediatype string, params map[string]strin
 	if more {
 		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("the message has more than %d MIME parts; the rest are not read", r.e.maxParts()))
 	}
-	r.storedBlock(m, NoteEpilogue, epilogue, epilogueStart, epilogueSize)
+	r.storedBlock(m, NoteEpilogue, epilogue, epilogueN, epilogueStart, epilogueSize)
 }
 
-// storedOutsideParts is the stored kind (Attrs["stored"]) of the text a
-// multipart body holds outside its parts, its preamble and its epilogue,
-// which no mail program shows. go-fast-core's kinds are a closed set
-// that Validate checks, and v0.8.1 does not list this one: the notes are
-// marked only where the go-fast-core of the build lists it
-// (markOutsideParts). Until then they are notes like any other, and
-// Markdown and text print them.
-const storedOutsideParts = "outside_parts"
-
-// markOutsideParts: go-fast-core lists storedOutsideParts, so a preamble
-// and an epilogue are marked as stored data, which Markdown and text
-// leave out unless asked (RenderOptions.Stored, the flag -stored).
-var markOutsideParts = slices.Contains(gofastcore.StoredKindNames(), storedOutsideParts)
-
-// stored adds the text of a preamble or epilogue as a note whose type
-// says where it came from. No display reason is set: the format declares
-// none.
+// stored adds the text of a preamble or epilogue, which no mail program
+// shows, as a note whose type says which it is, marked as stored data
+// (gofastcore.StoredOutsideParts): Markdown and text leave it out unless
+// asked (RenderOptions.Stored, the flag -stored). No display reason is
+// set: the format declares none.
 func (r *reader) stored(m *message, kind string, raw []byte, at int) {
-	r.storedBlock(m, kind, r.storedText(m, raw), at, len(raw))
+	text, n := r.storedText(m, raw)
+	r.storedBlock(m, kind, text, n, at, len(raw))
 }
 
-// storedText is the text of a note stored made of raw, "" for none.
-func (r *reader) storedText(m *message, raw []byte) string {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return ""
+// storedText is the text of a note stored made of raw, "" for none, and
+// what cleaning did to it.
+func (r *reader) storedText(m *message, raw []byte) (string, clean.Counts) {
+	if len(coreclean.TrimSpaceBytes(raw)) == 0 {
+		return "", clean.Counts{}
 	}
 	text, _ := rfc822.DecodeCharsetDefault("", m.def, raw)
-	return strings.TrimSpace(m.text(text))
+	text, n := clean.TextN(text)
+	return strings.TrimSpace(text), n
 }
 
 // storedBlock adds the note of stored, its text made by storedText of
-// size bytes at offset at of the message's bytes (-1 if not known).
-func (r *reader) storedBlock(m *message, kind, text string, at, size int) {
+// size bytes at offset at of the message's bytes (-1 if not known), and
+// counts n, what cleaning did to it.
+func (r *reader) storedBlock(m *message, kind, text string, n clean.Counts, at, size int) {
 	if text == "" {
 		return
 	}
 	if !r.take(m, gofastcore.BlockCost+len(text)) {
 		return
 	}
+	m.cleaned.Add(n)
 	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
-		Attrs: map[string]string{gofastcore.AttrNoteType: kind}}
-	if markOutsideParts {
-		b.Attrs[gofastcore.AttrStored] = storedOutsideParts
-	}
+		Attrs: map[string]string{gofastcore.AttrNoteType: kind, gofastcore.AttrStored: gofastcore.StoredOutsideParts}}
 	if at >= 0 {
 		m.locate(&b, at, at+size)
 	}
@@ -1740,8 +1880,14 @@ func epilogueAt(at int, body, epilogue []byte) int {
 }
 
 // headerText is a header field as text: its name in lowercase (its key),
-// as written, and its value decoded, in the order of the header.
-type headerText struct{ key, name, value string }
+// as written, and its value decoded, in the order of the header; and what
+// cleaning did to the value, with the value before it where that is
+// anything (raw).
+type headerText struct {
+	key, name, value string
+	raw              string
+	n                clean.Counts
+}
 
 // placeChild says where the embedded document d, about to be added to the
 // document's children, stands in the message (Source.Origin): the
@@ -1752,6 +1898,7 @@ func (r *reader) placeChild(m *message, d *gofastcore.Document) {
 	if d == nil {
 		return
 	}
+	m.named()
 	at := strconv.Itoa(len(r.doc.Children) + 1)
 	if d.Source.Origin == nil {
 		o := &gofastcore.ChildPlace{Part: m.part.Number}
