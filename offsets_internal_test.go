@@ -5,12 +5,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
+	"github.com/go-fast-docs/go-fast-email/internal/textbody"
 )
 
 // spanText decodes the body bytes raw[start:end] as the part is encoded, a
@@ -112,6 +114,12 @@ func inOrder(s, text string) bool {
 	return true
 }
 
+// softBreak is the soft line break of format=flowed with delsp=yes: the
+// space before it, the break, and the quote marks and the stuffed space
+// that begin the next line. None of it is text (RFC 3676, 4.1 and 4.5),
+// so that a word may be written over the break.
+var softBreak = regexp.MustCompile(` \n>* ?`)
+
 // checkSpans makes every body block's place be checked while f runs: the
 // bytes there, decoded, hold the block's words in order.
 // countOnly, for held-out files, counts what fails and names nothing.
@@ -124,10 +132,14 @@ var failed int
 
 func checkSpans(t *testing.T, name string, f func()) (checked int) {
 	t.Helper()
-	spanCheck = func(raw []byte, cte, label, def string, res rfc822.CharsetResult, start, end int, text string) {
+	spanCheck = func(raw []byte, cte, label, def string, res rfc822.CharsetResult, o textbody.Options, start, end int, text string) {
 		checked++
 		byEncoding[strings.ToLower(cte)]++
-		if got := spanText(raw, cte, label, def, res, start, end); !inOrder(got, text) {
+		got := spanText(raw, cte, label, def, res, start, end)
+		if o.Flowed && o.DelSp {
+			got = softBreak.ReplaceAllString(got, "")
+		}
+		if !inOrder(got, text) {
 			failed++
 			if !countOnly {
 				t.Errorf("%s: block %q at %d..%d (%s, %q) holds %q", name, clip(text), start, end, cte, label, clip(got))

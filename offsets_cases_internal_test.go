@@ -22,7 +22,11 @@ func TestBlockPlaces(t *testing.T) {
 			"Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\n" + b64[:30] + "\n" + b64[30:] + "\n--Y\nContent-Type: text/html\n\n<p>x</p>\n--Y--\n" +
 			"--X\nContent-Type: image/png\nContent-Transfer-Encoding: base64\n\niVBORw0KGgo=\n--X--\n",
 		"flowed quotes": "Subject: Re: plan\nFrom: a@b\nContent-Type: text/plain; format=flowed; charset=windows-1252\n\n> Le plan est pr\xeat \n> pour lundi.\n>> Merci beaucoup.\n\nTr\xe8s bien, \nmerci.\n",
-		"bom":           "\xEF\xBB\xBFSubject: Hello\nFrom: a@b\n\nFirst line.\nSecond line.\n\nLast paragraph.\n",
+		// delsp=yes: the space before a soft break is not text, and a word
+		// goes on over the break. The bytes at the place hold it in two.
+		"delsp": "Subject: A link\nFrom: a@b\nContent-Type: text/plain; format=flowed; delsp=yes\n\n> See  \n> http://www.example.com/ \n> Page.asp?name=value\n\n" +
+			"A long wo \nrd, and  \nanother.\n",
+		"bom": "\xEF\xBB\xBFSubject: Hello\nFrom: a@b\n\nFirst line.\nSecond line.\n\nLast paragraph.\n",
 	}
 	for name, msg := range cases {
 		data := []byte(msg)

@@ -686,6 +686,10 @@ severity is the highest of theirs.
 | `part.no_text` (info) | A message, calendar, contact list or delivery status report with no text at all: nothing is missing from the output |
 | `email.component_without_text` (warning) | Components of a calendar or contact list with no text give no block, so their properties are not in the output; the count and the kinds |
 
+## Errors
+
+The errors are listed at `Extractor.Extract`. When `Extract` fails because its input could not be read, `errors.Is` finds both `ErrMalformed` and the reader's own error; when the context is done, the error is the context's.
+
 ## Limits
 
 | Limit | Default | What happens |

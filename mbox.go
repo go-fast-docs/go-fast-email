@@ -50,7 +50,7 @@ type span struct {
 // (mboxrd). A mailbox in the older mboxo form, which quotes only "From ",
 // reads the same way except for lines that began ">From " in the
 // original, which lose their ">".
-func (r *reader) mbox(src io.ReaderAt, size int64) (*gofastcore.Document, error) {
+func (r *reader) mbox(src *input, size int64) (*gofastcore.Document, error) {
 	r.doc = gofastcore.New("mbox")
 	r.doc.Source = gofastcore.Source{Format: "mbox", Name: r.opts.Name, MIME: "application/mbox", Size: size}
 	maxParts := int(min(gofastcore.ResolveLimit(int64(r.opts.Limits.MaxParts), DefaultMaxParts), 1<<40))
@@ -76,8 +76,14 @@ func (r *reader) mbox(src io.ReaderAt, size int64) (*gofastcore.Document, error)
 		r.doc.Parts = append(r.doc.Parts, r.mboxMessage(src, s, number))
 		return true
 	}
-	if err := scanMbox(src, size, r.e.maxHeader(), emit); err != nil {
-		return nil, fmt.Errorf("gofastemail: reading: %v: %w", err, gofastcore.ErrMalformed)
+	err := scanMbox(src, size, r.e.maxHeader(), emit)
+	if err == nil {
+		// A read that failed in a message whose length its header gives,
+		// which the scan passes over.
+		err = src.failed()
+	}
+	if err != nil {
+		return nil, r.unread(err)
 	}
 	if stop != nil {
 		return nil, stop
