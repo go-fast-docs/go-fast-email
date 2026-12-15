@@ -1,1 +1,0 @@
-- **The command writes the JSON of a document as it goes, not made whole first** (go-fast-core's `Document.WriteJSON`). It did for an input of more than 1 MiB, with a writer of its own; the JSON of a smaller one was made whole, in a buffer kept from one document to the next, which core now keeps. The bytes are the same.
