@@ -174,6 +174,7 @@ it.
 | `-max-message-bytes` | `Extractor.MaxMessageBytes`: bytes of one message held in memory (0: the default, 256 MiB; -1: no limit) |
 | `-max-decoded-bytes` | `Limits.MaxDecodedBytes`: bytes of the parts decoded or read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit) |
 | `-max-text-bytes` | `Limits.MaxTextBytes`: bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit) |
+| `-timeout` | the longest one file may take, with the files embedded in it (a duration such as `10s`; 30s by default, `0` for no limit): one that takes longer fails with a line that names it and the limit, nothing of it is written, and the next is read. |
 | `-quiet` | say nothing on standard error about documents that were read; failures are still reported |
 | `-version` | print the version and exit |
 
@@ -688,7 +689,7 @@ severity is the highest of theirs.
 
 ## Errors
 
-The errors are listed at `Extractor.Extract`. When `Extract` fails because its input could not be read, `errors.Is` finds both `ErrMalformed` and the reader's own error; when the context is done, the error is the context's.
+The errors are listed at `Extractor.Extract`. When `Extract` fails because its input could not be read, `errors.Is` finds both `ErrMalformed` and the reader's own error; when the context is done, the error is the context's. The library sets no limit of time of its own: a program sets one by giving `Extract` a context with a deadline (`context.WithTimeout`), and a service that reads untrusted files must.
 
 ## Limits
 
