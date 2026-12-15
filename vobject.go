@@ -135,7 +135,7 @@ func (r *reader) vobject(src io.ReaderAt, size int64, format string) (*gofastcor
 	m := &message{def: r.e.Charset, what: what}
 	m.part.Kind, m.part.Number = gofastcore.PartBody, 1
 	if size > n {
-		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("%s of %d bytes read to %d", what, size, n))
+		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("%s of %d bytes read to %d (Extractor.MaxMessageBytes)", what, size, n))
 	}
 	v := &vstate{r: r, m: m, cal: format == "ics"}
 	p := vobj.NewParser(raw)

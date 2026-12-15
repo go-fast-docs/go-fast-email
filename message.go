@@ -715,7 +715,7 @@ func (r *reader) eml(src io.ReaderAt, size int64) (*gofastcore.Document, error) 
 	r.doc.Source = gofastcore.Source{Format: "eml", Name: r.opts.Name, MIME: "message/rfc822", Size: size}
 	m := &message{inline: true, def: r.e.Charset, base: bom, placed: true}
 	if size > n {
-		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("message of %d bytes read to %d", size, n))
+		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("message of %d bytes read to %d (Extractor.MaxMessageBytes)", size, n))
 	}
 	r.readMessage(m, raw, 1, "", h, bodyAt, prob)
 	if err := r.ctx.Err(); err != nil {

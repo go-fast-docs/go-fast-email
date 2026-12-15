@@ -304,9 +304,9 @@ func (p *props) damaged(name string, err error) {
 // limit, which are read to that length.
 func (p *props) long(id, typ uint16, size int64) {
 	p.m.warnEach(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "long property", fmt.Sprintf("%d %04X%04X", p.serial, id, typ),
-		fmt.Sprintf("%d bytes", size), fmt.Sprintf("a property of %d bytes read to %d", size, p.limit), true,
+		fmt.Sprintf("%d bytes", size), fmt.Sprintf("a property of %d bytes read to %d (Extractor.MaxMessageBytes)", size, p.limit), true,
 		func(count, list string) string {
-			return fmt.Sprintf("%s properties longer than %d bytes are read to that length (%s)", count, p.limit, list)
+			return fmt.Sprintf("%s properties longer than %d bytes (Extractor.MaxMessageBytes) are read to that length (%s)", count, p.limit, list)
 		})
 }
 

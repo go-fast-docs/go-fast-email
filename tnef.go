@@ -147,7 +147,7 @@ func (r *reader) tnefFile(src io.ReaderAt, size int64) (*gofastcore.Document, er
 	}
 	doc.Source.Size = size
 	if size > n {
-		doc.Parts[0].Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("TNEF stream of %d bytes read to %d", size, n))
+		doc.Parts[0].Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("TNEF stream of %d bytes read to %d (Extractor.MaxMessageBytes)", size, n))
 	}
 	return doc, nil
 }

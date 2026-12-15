@@ -528,7 +528,7 @@ func TestMsgLongPropertiesGrouped(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkDoc(t, doc)
-	one(t, &doc.Parts[0], gofastcore.WarnLimitExceeded, "2 properties longer than 200 bytes are read to that length (602 bytes; 802 bytes)")
+	one(t, &doc.Parts[0], gofastcore.WarnLimitExceeded, "2 properties longer than 200 bytes (Extractor.MaxMessageBytes) are read to that length (602 bytes; 802 bytes)")
 }
 
 // A shared code is raised once per part (core's README): repairs of
