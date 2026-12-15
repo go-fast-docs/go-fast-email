@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	coreclean "github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
 )
@@ -28,8 +29,10 @@ type span struct {
 	start, end int64
 	from       int64
 	envelope   string
+	envelopeN  clean.Counts // what cleaning did to it
 	// long: the bytes of the "From " line, where it is cut to its first
-	// maxEnvelope bytes in the envelope; 0 otherwise.
+	// maxEnvelope bytes in the envelope; 0 otherwise. Of a line that is
+	// within the bound as written and not as text, the bytes of its text.
 	long int
 	// counted: the end was found from a Content-Length header (mboxcl2),
 	// so lines in the body that begin ">From " are as the sender wrote
@@ -120,6 +123,7 @@ func (r *reader) mboxMessage(src io.ReaderAt, s span, number int) gofastcore.Par
 		m.finish()
 		return m.part
 	}
+	m.envelopeN = s.envelopeN
 	if s.long > 0 {
 		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("the mailbox \"From \" line of this message (%d bytes) is cut to its first %d bytes in the headers note", s.long, maxEnvelope))
 	}
@@ -186,7 +190,7 @@ func scanMbox(src io.ReaderAt, size int64, maxHeader int, emit func(span) bool) 
 		if atLineStart && prevBlank && bytes.HasPrefix(chunk, []byte("From ")) {
 			// The line is cut in its bytes, before it is made text.
 			line := lineBytes(chunk[5:], whole)
-			env := clean.Line(strings.ToValidUTF8(clean.Cut(string(line), maxEnvelope), "�"))
+			env, envN, grown := envelope(line)
 			var n lineLength
 			n.add(chunk[5:], whole)
 			for !whole { // the rest of a very long line
@@ -203,9 +207,9 @@ func scanMbox(src io.ReaderAt, size int64, maxHeader int, emit func(span) bool) 
 				}
 			}
 			if long <= maxEnvelope {
-				long = 0
+				long = grown
 			}
-			cur = &span{start: off, from: lineStart, envelope: env, long: long}
+			cur = &span{start: off, from: lineStart, envelope: env, envelopeN: envN, long: long}
 			if end, ok := countedEnd(src, size, off, maxHeader); ok {
 				cur.end, cur.counted = end, true
 				if !emit(*cur) {
@@ -229,6 +233,23 @@ func scanMbox(src io.ReaderAt, size int64, maxHeader int, emit func(span) bool) 
 		emit(*cur)
 	}
 	return nil
+}
+
+// envelope returns the text of a "From " line, or of its first
+// maxEnvelope bytes, as one line of at most maxEnvelope bytes, and what
+// cleaning did to it. The text can be longer than the bytes it is made of
+// (U+FFFD for a byte that is no character, a character of three bytes for
+// a code point from U+0080 to U+009F): where that takes it past the bound
+// it is cut again, and grown is its length before.
+func envelope(line []byte) (env string, n clean.Counts, grown int) {
+	raw := strings.ToValidUTF8(clean.Cut(string(line), maxEnvelope), "\uFFFD")
+	env, n = clean.LineN(raw)
+	if len(env) <= maxEnvelope {
+		return env, n, 0
+	}
+	grown = len(env)
+	env = clean.Cut(env, maxEnvelope)
+	return strings.TrimSpace(env), clean.LinePart(raw, 0, len(env)), grown
 }
 
 // lineBytes returns the bytes of a line read up to a buffer's size: its
@@ -300,7 +321,7 @@ func countedEnd(src io.ReaderAt, size, start int64, maxHeader int) (int64, bool)
 	if !ok {
 		return 0, false
 	}
-	length, err := strconv.ParseInt(strings.TrimSpace(string(v)), 10, 64)
+	length, err := strconv.ParseInt(coreclean.TrimSpace(string(v)), 10, 64)
 	if err != nil || length < 0 || length > size {
 		return 0, false
 	}

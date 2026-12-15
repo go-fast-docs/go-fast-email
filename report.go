@@ -129,8 +129,8 @@ func (r *reader) deliveryStatus(m *message, data []byte) {
 		for _, f := range h {
 			d, c := rfc822.DecodeText(f.Value, report)
 			m.cuts(c)
-			name, v := clean.Line(f.Name), m.line(d)
-			fields = append(fields, headerText{lowerKey(f.Name), name, v})
+			name, v := clean.Line(f.Name), m.line(d) // given in the metadata
+			fields = append(fields, headerText{key: lowerKey(f.Name), name: name, value: v})
 			if v == "" {
 				// A field with no value is written, as stated.
 				lines = append(lines, name+":")
@@ -190,10 +190,12 @@ func (r *reader) reportText(m *message, b []byte, at int) {
 	m.warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, "a delivery report has lines that are not header fields; they are read as text")
 	raw := bytes.TrimRight(b[:groupEnd(b)], " \t\r\n")
 	d, _ := rfc822.DecodeCharsetDefault("", m.def, raw)
-	t := gofastcore.ExpandLigatures(strings.TrimSpace(m.text(d)))
+	text, n := clean.TextN(d)
+	t := strings.TrimSpace(text)
 	if t == "" || !r.take(m, gofastcore.BlockCost+len(t)) {
 		return
 	}
+	m.cleaned.Add(n)
 	p := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: t}
 	m.locate(&p, at, at+len(raw))
 	m.part.Blocks = append(m.part.Blocks, p)

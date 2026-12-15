@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
+	coreclean "github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
 	"github.com/go-fast-docs/go-fast-email/internal/rtfcp"
@@ -537,12 +538,17 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 	}
 	line := m.line
 
+	// The subject and the sender are in the metadata, given whatever
+	// the limit on text; the recipients are in the headers block alone,
+	// and counted with it (recipN).
 	subject := line(p.str(pidSubject))
-	from := address(line(p.str(pidSenderName)), line(firstOf(p.str(pidSenderSMTPAddress), p.str(pidSenderEmail))))
+	from, fromN := address(p.str(pidSenderName), firstOf(p.str(pidSenderSMTPAddress), p.str(pidSenderEmail)))
 	if from == "" {
-		from = address(line(p.str(pidSentReprName)), line(p.str(pidSentReprEmail)))
+		from, fromN = address(p.str(pidSentReprName), p.str(pidSentReprEmail))
 	}
+	m.cleaned.Add(fromN)
 	var to, cc, bcc []string
+	var recipN clean.Counts
 	names, more := storages(f, prefix, "__recip_version1.0_")
 	if more {
 		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("the message has more than %d recipients; the rest are not read", maxStorages))
@@ -555,10 +561,11 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 		}
 		rp := r.readProps(m, f, append(append([]string(nil), prefix...), name), 8)
 		rp.label, rp.alt = p.label, p.alt
-		a := address(line(rp.str(pidDisplayName)), line(firstOf(rp.str(pidSMTPAddress), rp.str(pidEmailAddress))))
+		a, n := address(rp.str(pidDisplayName), firstOf(rp.str(pidSMTPAddress), rp.str(pidEmailAddress)))
 		if a == "" {
 			continue
 		}
+		recipN.Add(n)
 		held += int64(len(a))
 		switch t, _ := rp.int32(pidRecipientType); t &^ 0x10000000 { // the high bit marks a resent recipient
 		case 2:
@@ -571,7 +578,14 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 	}
 	if len(names) == 0 {
 		// No recipient objects: the display lists stand for them.
-		to, cc, bcc = nonEmpty(line(p.str(pidDisplayTo))), nonEmpty(line(p.str(pidDisplayCc))), nonEmpty(line(p.str(pidDisplayBcc)))
+		list := func(id uint16) []string {
+			s, n := clean.LineN(p.str(id))
+			if s != "" {
+				recipN.Add(n)
+			}
+			return nonEmpty(s)
+		}
+		to, cc, bcc = list(pidDisplayTo), list(pidDisplayCc), list(pidDisplayBcc)
 	}
 	date, ok := p.time(pidClientSubmitTime)
 	if !ok {
@@ -593,6 +607,9 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 		lines = append(lines, "Date: "+date.Format(time.RFC1123Z))
 	}
 	headersAt := r.head(m, subject, lines)
+	if headersAt >= 0 {
+		m.cleaned.Add(recipN)
+	}
 
 	md := &r.doc.Metadata
 	md.Title = gofastcore.ExpandLigatures(subject)
@@ -606,6 +623,9 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 		md.Modified = t
 	}
 	extra := map[string]string{}
+	// What cleaning did to the headers a property below stands for, which
+	// are then not given.
+	lost := map[string]clean.Counts{}
 	// The headers the message had in transit, which Outlook keeps and
 	// does not show.
 	if h := p.str(pidTransportHeaders); h != "" {
@@ -616,21 +636,35 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 				k := lowerKey(clean.Line(fl.Name))
 				d, c := rfc822.DecodeText(fl.Value, m.decoding())
 				m.cuts(c)
-				v := line(d)
+				v, n := clean.LineN(d)
 				if k == "" {
 					continue
+				}
+				if k == "message-class" || k == "message-id" {
+					was := lost[k]
+					was.Add(n)
+					lost[k] = was
+				} else {
+					m.cleaned.Add(n)
 				}
 				yield(k, v)
 			}
 		})
 	}
-	if v := line(p.str(pidMessageClass)); v != "" {
-		extra["message-class"] = v
+	given := func(key string, id uint16) string {
+		v, n := clean.LineN(p.str(id))
+		if v == "" {
+			m.cleaned.Add(lost[key])
+			return ""
+		}
+		m.cleaned.Add(n)
+		extra[key] = v
+		return v
+	}
+	if v := given("message-class", pidMessageClass); v != "" {
 		m.outlookDetails(p, v)
 	}
-	if v := line(p.str(pidInternetMessageID)); v != "" {
-		extra["message-id"] = v
-	}
+	given("message-id", pidInternetMessageID)
 	if v := extra["message-id"]; v != "" {
 		m.id = messageID(strings.SplitN(v, "\n", 2)[0])
 	}
@@ -646,7 +680,7 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 
 func firstOf(s ...string) string {
 	for _, v := range s {
-		if strings.TrimSpace(v) != "" {
+		if coreclean.TrimSpace(v) != "" {
 			return v
 		}
 	}
@@ -660,15 +694,19 @@ func nonEmpty(s string) []string {
 	return []string{s}
 }
 
-// address writes a name and an address as a mail header does.
-func address(name, addr string) string {
+// address writes a name and an address, each made one line, as a mail
+// header does, and returns what cleaning did to what it writes.
+func address(name, addr string) (string, clean.Counts) {
+	name, n := clean.LineN(name)
+	addr, addrN := clean.LineN(addr)
 	switch {
 	case name == "" || name == addr:
-		return addr
+		return addr, addrN
 	case addr == "":
-		return name
+		return name, n
 	}
-	return name + " <" + addr + ">"
+	n.Add(addrN)
+	return name + " <" + addr + ">", n
 }
 
 // outlookBody reads the bodies: the plain text gives the blocks, and the
@@ -700,7 +738,7 @@ func (r *reader) outlookBody(m *message, p *props) {
 		}
 	}
 	if plain != "" && !r.placedBody(m, p, plain, raw) {
-		m.part.Blocks, _ = textbody.Blocks(m.part.Blocks, m.text(plain), textbody.Options{}, func(n int) bool { return r.take(m, n) })
+		r.textBlocks(m, plain, textbody.Options{})
 	}
 	if hasHTML {
 		mime := "text/html"
@@ -780,7 +818,8 @@ func (r *reader) outlookAttachments(m *message, f *cfb.File, prefix []string, la
 // properties give none; embedded reads an attached message.
 func (r *reader) outlookAttachment(m *message, ap *props, title string, embedded func(file string, listed bool)) {
 	method, _ := ap.int32(pidAttachMethod)
-	file := m.fileName(firstOf(ap.str(pidAttachLongFilename), ap.str(pidAttachFilename), ap.str(pidDisplayName), title))
+	var file string
+	file, m.nameN = m.fileName(firstOf(ap.str(pidAttachLongFilename), ap.str(pidAttachFilename), ap.str(pidDisplayName), title))
 	mime := strings.ToLower(clean.Line(ap.str(pidAttachMimeTag)))
 	if !rfc822.Token(mime) || !strings.Contains(mime, "/") {
 		mime = "application/octet-stream"
@@ -788,8 +827,9 @@ func (r *reader) outlookAttachment(m *message, ap *props, title string, embedded
 	// An attachment Outlook does not list (a picture shown in the
 	// body) is extracted all the same, and not named in the headers.
 	listed := !ap.bool(pidAttachmentHidden)
-	// Where it stands: its storage in the compound file.
-	if path := strings.Join(ap.prefix, "/"); ap.f != nil && gofastcore.PathOK(path) {
+	// Where it stands: its storage in the compound file, a control
+	// character in a name escaped.
+	if path := gofastcore.PathEscape(strings.Join(ap.prefix, "/")); ap.f != nil && gofastcore.PathOK(path) {
 		m.origin, m.originSet = gofastcore.Location{Path: path}, true
 		defer func() { m.origin, m.originSet = gofastcore.Location{}, false }()
 	}
@@ -845,7 +885,8 @@ func (r *reader) outlookAttachment(m *message, ap *props, title string, embedded
 		if !listed && strings.HasPrefix(mime, "image/") {
 			// A picture shown in the body: a block, and an embedded
 			// document as well.
-			r.image(m, mime, file, "", strings.Trim(clean.Line(ap.str(pidAttachContentID)), "<> \t"), data)
+			cid, cidN := clean.LineN(ap.str(pidAttachContentID))
+			r.image(m, mime, file, "", strings.Trim(cid, "<> \t"), cidN, data)
 		}
 		r.child(m, file, mime, data, listed, ap.f != nil || r.owned)
 	}
@@ -885,7 +926,8 @@ func (r *reader) embedded(m *message, f *cfb.File, storage []string, name string
 
 // placedBody makes the blocks of a message's plain body with their places:
 // the bytes of the body's stream, which Loc.Path names by its path in the
-// compound file, as the file names it. Each block's place is taken back
+// compound file, as the file names it, a control character in a name
+// escaped (gofastcore.PathEscape). Each block's place is taken back
 // through the cleaning and the character set to the stream's bytes, as
 // plainText takes a MIME body's. It reports false, having made nothing,
 // where that cannot be done: a body read from a TNEF stream, or one whose
@@ -916,7 +958,11 @@ func (r *reader) placedBody(m *message, p *props, plain string, raw rawStr) bool
 	if decoded != plain || cmap == nil {
 		return false
 	}
-	text := m.text(decoded)
+	path := gofastcore.PathEscape(strings.Join(append(append([]string(nil), p.prefix...), stream), "/"))
+	if !gofastcore.PathOK(path) {
+		return false // not valid UTF-8
+	}
+	text, n := clean.TextN(decoded)
 	var cstart, cend func(int) int
 	if simpleLines(decoded, text) {
 		lm := &lineMap{cleaned: text, decoded: decoded}
@@ -925,17 +971,11 @@ func (r *reader) placedBody(m *message, p *props, plain string, raw rawStr) bool
 		_, _, kmap := clean.TextMapN(decoded)
 		cstart, cend = kmap.Source, kmap.Source
 	}
-	path := strings.Join(append(append([]string(nil), p.prefix...), stream), "/")
-	if !gofastcore.PathOK(path) {
-		// A name with a control character in it (Outlook writes none) is
-		// no path to give: the body is not placed.
-		return false
-	}
 	first := len(m.part.Blocks)
 	type span struct{ start, end int }
 	var spans []span
 	o := textbody.Options{Spans: func(start, end int) { spans = append(spans, span{start, end}) }}
-	m.part.Blocks, _ = textbody.Blocks(m.part.Blocks, text, o, func(n int) bool { return r.take(m, n) })
+	r.cleanBlocks(m, decoded, text, n, o)
 	for i, sp := range spans {
 		start, end := cmap.Source(cstart(sp.start)), cmap.Source(cend(sp.end))
 		b := &m.part.Blocks[first+i]

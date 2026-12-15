@@ -22,6 +22,8 @@ package vobj
 import (
 	"context"
 	"strings"
+
+	"github.com/go-fast-docs/go-fast-core/clean"
 )
 
 // MaxDepth bounds how deeply components nest. A component that would be
@@ -263,7 +265,7 @@ func (p *Parser) step() {
 	switch prop.Name {
 	case "BEGIN":
 		p.flush()
-		name := strings.ToUpper(strings.TrimSpace(prop.Value))
+		name := strings.ToUpper(clean.TrimSpace(prop.Value))
 		switch {
 		case p.skip > 0:
 			p.skip++
@@ -280,7 +282,7 @@ func (p *Parser) step() {
 			p.skip--
 			return
 		}
-		name := strings.ToUpper(strings.TrimSpace(prop.Value))
+		name := strings.ToUpper(clean.TrimSpace(prop.Value))
 		j := len(p.stack) - 1
 		for j >= 0 && p.stack[j].name != name {
 			j--
@@ -405,7 +407,7 @@ func (p *Parser) boundary(i int) bool {
 	if p.skip > 0 {
 		return true
 	}
-	name := strings.TrimSpace(string(l[4:]))
+	name := clean.TrimSpace(string(l[4:]))
 	for _, o := range p.stack {
 		if strings.EqualFold(o.name, name) {
 			return true
@@ -474,7 +476,7 @@ func parseLine(b []byte) (*Property, bool) {
 	if i == len(b) {
 		return nil, false
 	}
-	full := strings.TrimSpace(string(b[:i]))
+	full := clean.TrimSpace(string(b[:i]))
 	group, name := "", full
 	if dot := strings.LastIndexByte(full, '.'); dot >= 0 {
 		group, name = full[:dot], full[dot+1:]
@@ -499,7 +501,7 @@ func parseLine(b []byte) (*Property, bool) {
 		for i < len(b) && b[i] != '=' && b[i] != ';' && b[i] != ':' {
 			i++
 		}
-		pname := strings.ToUpper(strings.TrimSpace(string(b[at:i])))
+		pname := strings.ToUpper(clean.TrimSpace(string(b[at:i])))
 		if i < len(b) && b[i] == '=' {
 			i++
 			var vals []string

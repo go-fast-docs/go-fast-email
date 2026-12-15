@@ -433,18 +433,28 @@ func TestMsgPropertyEntriesWhole(t *testing.T) {
 
 // A "From " line is cut, and its length given, in its bytes, also when
 // they are not valid UTF-8 and when the line is longer than the buffer it
-// is read with.
+// is read with. The bound is on the text too, which can be longer than
+// the bytes it is made of: U+FFFD for a byte that is no character, the
+// euro sign for U+0080. A line within the bound as written whose text is
+// not has the length of its text given.
 func TestLongEnvelopeBytes(t *testing.T) {
 	for _, c := range []struct {
 		line string
 		want string
 	}{
-		{strings.Repeat("\xffa", 400), ""}, // 800 bytes: not cut
+		{strings.Repeat("ab", 512), ""},    // 1024 bytes: not cut
+		{strings.Repeat("\xffa", 256), ""}, // 512 bytes, 1024 of text
+		{strings.Repeat("\xffa", 400), "(1600 bytes)"},
+		{strings.Repeat("\u0080", 400), "(1200 bytes)"},
 		{strings.Repeat("\xffa", 600), "(1200 bytes)"},
 		{strings.Repeat("\xff", 70_000), "(70000 bytes)"},
 	} {
 		doc := extract(t, "From "+c.line+"\nFrom: a@example.com\nSubject: one\n\nBody.\n", nil)
 		p := &doc.Parts[0]
+		note, _, _ := strings.Cut(p.Blocks[len(p.Blocks)-2].Text, "\n")
+		if n := len(note) - len("From "); n <= 0 || n > 1024 {
+			t.Errorf("%d bytes: %d bytes in the note", len(c.line), n)
+		}
 		if c.want == "" {
 			if len(p.Warnings) != 0 {
 				t.Errorf("%d bytes: %+v", len(c.line), p.Warnings)

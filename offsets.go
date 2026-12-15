@@ -74,9 +74,8 @@ type lineMap struct {
 // simpleLines reports whether the only line breaks of decoded are "\n" and
 // "\r\n", given cleaned, the text cleaning made of it: cleaning keeps every
 // "\n" and writes every other line break (a carriage return alone, a
-// vertical tab, a form feed, next line, a line or paragraph separator) as
-// one more, so the two have as many "\n" exactly when there is none of
-// those.
+// vertical tab, a form feed, a line or paragraph separator) as one more,
+// so the two have as many "\n" exactly when there is none of those.
 func simpleLines(decoded, cleaned string) bool {
 	return strings.Count(decoded, "\n") == strings.Count(cleaned, "\n")
 }

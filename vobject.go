@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
+	coreclean "github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
 	"github.com/go-fast-docs/go-fast-email/internal/textbody"
@@ -217,8 +218,9 @@ func (v *vstate) item(c *comp) {
 		// Rules for computing times: only their names are kept.
 		for _, p := range c.props {
 			if p.Name == "TZID" {
-				if t := v.line(v.text(p)); t != "" {
+				if t, n := v.line(p); t != "" {
 					v.tzids = append(v.tzids, t)
+					v.m.cleaned.Add(n)
 				}
 			}
 		}
@@ -280,51 +282,73 @@ func (v *vstate) str(p *vobj.Property) string {
 	return text
 }
 
-// text returns a property's value as text, unescaped, with control
-// characters removed (and counted). Line breaks are kept.
-func (v *vstate) text(p *vobj.Property) string {
-	t, n := clean.RawN(vobj.Unescape(v.str(p)))
-	v.m.controls += n
-	return t
+// text returns a property's value as text, unescaped and cleaned, line
+// breaks kept, and what cleaning did to it. A value is read here wherever
+// it is looked at, so nothing is counted here: what cleaning did is
+// counted where the value is given, once (see attrs).
+func (v *vstate) text(p *vobj.Property) (string, clean.Counts) {
+	return clean.RawN(vobj.Unescape(v.str(p)))
+}
+
+// line is text made one line.
+func (v *vstate) line(p *vobj.Property) (string, clean.Counts) {
+	return clean.LineN(vobj.Unescape(v.str(p)))
 }
 
 // pieces returns a structured value split at sep, each piece unescaped
-// and made one line.
-func (v *vstate) pieces(p *vobj.Property, sep byte) []string {
-	parts := vobj.Split(v.str(p), sep)
-	for i, s := range parts {
-		parts[i] = v.line(vobj.Unescape(s))
-	}
-	return parts
+// and made one line, and what cleaning did to them.
+func (v *vstate) pieces(p *vobj.Property, sep byte) ([]string, clean.Counts) {
+	return linesOf(vobj.Split(v.str(p), sep))
 }
+
+// linesOf unescapes each piece and makes it one line, in place.
+func linesOf(parts []string) ([]string, clean.Counts) {
+	var all clean.Counts
+	for i, s := range parts {
+		t, n := clean.LineN(vobj.Unescape(s))
+		parts[i] = t
+		all.Add(n)
+	}
+	return parts, all
+}
+
+// nameParts is the number of components of N (RFC 6350, section 6.2.2).
+const nameParts = 5
 
 // structured returns a structured value whose components are lists (N):
 // split at ";", each component split at ",", both before unescaping, so
 // an escaped separator is content. Each value is unescaped and made one
-// line.
-func (v *vstate) structured(p *vobj.Property) [][]string {
+// line. Components past the fifth, which N does not have, are left out.
+func (v *vstate) structured(p *vobj.Property) ([][]string, clean.Counts) {
 	comps := vobj.Split(v.str(p), ';')
+	comps = comps[:min(len(comps), nameParts)]
 	out := make([][]string, len(comps))
+	var all clean.Counts
 	for i, s := range comps {
-		vals := vobj.Split(s, ',')
-		for j, x := range vals {
-			vals[j] = v.line(vobj.Unescape(x))
-		}
+		vals, n := linesOf(vobj.Split(s, ','))
 		out[i] = vals
+		all.Add(n)
 	}
-	return out
+	return out, all
 }
-
-// line makes text one line, counting the control characters removed.
-func (v *vstate) line(s string) string { return v.m.line(s) }
 
 func utf8Valid(s string) bool { return utf8.ValidString(s) }
 
 // attrs gathers the properties of a component that are not used in its
 // text, by lower-case name, a repeated name joined by "\n".
+//
+// It holds as well what cleaning did to them, counted once it is known
+// whether the attributes are given, which the limit on text decides
+// (finishItem). A parameter written in the text of a block too (a TZID, a
+// CN, the name of an attachment) is one text of the file, counted here
+// with the others; inText and anchor are what to count instead where the
+// attributes are not given and the block is.
 type attrs struct {
-	keys []string
-	vals map[string][]string
+	keys   []string
+	vals   map[string][]string
+	n      clean.Counts // of the attributes
+	inText clean.Counts // of the parameters that text given has too
+	anchor clean.Counts // of the UID, the anchor of the blocks
 }
 
 func (a *attrs) add(key, value string) {
@@ -364,12 +388,14 @@ func attrKey(p *vobj.Property) string {
 // written).
 func (v *vstate) attr(a *attrs, prefix string, p *vobj.Property) {
 	key := attrKey(p)
-	value := p.Value
+	var value string
+	var n clean.Counts
 	if p.Encoding() != "B" {
-		value = v.text(p)
+		value, n = v.text(p)
 	} else {
-		value = clean.Raw(value)
+		value, n = clean.RawN(p.Value)
 	}
+	a.n.Add(n)
 	a.add(prefix+key, value)
 }
 
@@ -392,7 +418,9 @@ func (v *vstate) params(a *attrs, prefix string, p *vobj.Property, typed bool) {
 				continue
 			}
 		}
-		name := strings.ToLower(clean.Line(q.Name))
+		name, n := clean.LineN(q.Name)
+		a.n.Add(n)
+		name = strings.ToLower(name)
 		if name == "" {
 			name = "unnamed"
 		}
@@ -401,7 +429,7 @@ func (v *vstate) params(a *attrs, prefix string, p *vobj.Property, typed bool) {
 			s, _ = rfc822.DecodeCharsetDefault(p.Param("CHARSET"), v.m.def, []byte(s))
 		}
 		t, n := clean.RawN(s)
-		v.m.controls += n
+		a.n.Add(n)
 		a.add(base+name, t)
 	}
 }
@@ -424,9 +452,8 @@ func (v *vstate) block(b gofastcore.Block) bool {
 // paragraphs adds the paragraphs of a text value (DESCRIPTION, COMMENT,
 // NOTE), as a plain body's, each with the property's place.
 func (v *vstate) paragraphs(p *vobj.Property, anchor string) {
-	text := gofastcore.ExpandLigatures(v.text(p))
 	from := len(v.m.part.Blocks)
-	v.m.part.Blocks, _ = textbody.Blocks(v.m.part.Blocks, text, textbody.Options{}, func(n int) bool { return v.r.take(v.m, n) })
+	v.r.textBlocks(v.m, vobj.Unescape(v.str(p)), textbody.Options{})
 	for i := from; i < len(v.m.part.Blocks); i++ {
 		v.m.part.Blocks[i].Loc = vloc(p.Offset, p.Length, anchor)
 	}
@@ -444,6 +471,9 @@ func (v *vstate) external(name, uri string) {
 // it has one), or counts the component as one with no text.
 func (v *vstate) finishItem(c *comp, from int, a *attrs, children []int) {
 	if from >= len(v.m.part.Blocks) {
+		// Where the limit on text left the blocks out, the names of the
+		// attachments are given all the same.
+		v.m.cleaned.Add(a.inText)
 		if !v.m.cut {
 			v.bare++
 			if k := clean.Line(strings.ToLower(c.name)); !slices.Contains(v.kinds, k) && len(v.kinds) < maxListed {
@@ -459,15 +489,21 @@ func (v *vstate) finishItem(c *comp, from int, a *attrs, children []int) {
 		out[k] = strings.Join(a.vals[k], "\n")
 		cost += len(k) + len(out[k])
 	}
-	if !v.r.take(v.m, cost) {
+	if v.r.take(v.m, cost) {
+		v.m.cleaned.Add(a.n)
+	} else {
 		out = map[string]string{}
+		v.m.cleaned.Add(a.inText)
+		v.m.cleaned.Add(a.anchor)
 	}
 	if b.Attrs != nil {
 		for k, x := range b.Attrs {
 			out[k] = x
 		}
 	}
-	out[AttrComponent] = clean.Line(strings.ToLower(c.name))
+	kind, n := clean.LineN(strings.ToLower(c.name))
+	v.m.cleaned.Add(n)
+	out[AttrComponent] = kind
 	if len(children) > 0 {
 		idx := make([]string, len(children))
 		for i, n := range children {
@@ -479,14 +515,18 @@ func (v *vstate) finishItem(c *comp, from int, a *attrs, children []int) {
 }
 
 // uid returns a component's UID, as one line, for Loc.Anchor (bounded:
-// see maxAnchor).
-func (v *vstate) uid(c *comp) string {
+// see maxAnchor), and what cleaning did to it.
+func (v *vstate) uid(c *comp) (string, clean.Counts) {
 	for _, p := range c.props {
 		if p.Name == "UID" {
-			return v.m.anchor(clean.Line(vobj.Unescape(v.str(p))), "UID")
+			id, n := v.line(p)
+			if id = v.m.anchor(id, "UID"); id == "" {
+				n = clean.Counts{}
+			}
+			return id, n
 		}
 	}
-	return ""
+	return "", clean.Counts{}
 }
 
 // calDate writes an iCalendar DATE or DATE-TIME in ISO 8601: 20261125 as
@@ -547,9 +587,10 @@ var calLabels = []struct{ name, label, join string }{
 // it other than alarms.
 func (v *vstate) event1(c *comp) {
 	m := v.m
-	anchor := v.uid(c)
 	from := len(m.part.Blocks)
 	var a attrs
+	var anchor string
+	anchor, a.anchor = v.uid(c)
 	used := make([]bool, len(c.props))
 
 	// The heading: the first SUMMARY that is not empty (an empty one is
@@ -558,15 +599,19 @@ func (v *vstate) event1(c *comp) {
 		if p.Name != "SUMMARY" {
 			continue
 		}
-		if t := gofastcore.ExpandLigatures(v.line(v.text(p))); t != "" {
+		if t, n := v.line(p); t != "" {
 			used[i] = true
-			v.block(gofastcore.Block{Kind: gofastcore.KindHeading, Level: 1, Text: t, Loc: vloc(p.Offset, p.Length, anchor)})
+			if v.block(gofastcore.Block{Kind: gofastcore.KindHeading, Level: 1, Text: gofastcore.ExpandLigatures(t), Loc: vloc(p.Offset, p.Length, anchor)}) {
+				m.cleaned.Add(n)
+			}
 			break
 		}
 	}
 
-	// The details.
+	// The details. textN is what cleaning did to the values in them, and
+	// paramN to the parameters.
 	var lines []string
+	var textN, paramN clean.Counts
 	for _, l := range calLabels {
 		var vals []string
 		for i, p := range c.props {
@@ -574,22 +619,36 @@ func (v *vstate) event1(c *comp) {
 				continue
 			}
 			var t string
+			var n, pn clean.Counts
 			switch p.Name {
 			case "DTSTART", "DTEND", "DUE", "COMPLETED":
-				t = calDate(v.line(v.text(p)), v.line(p.Param("TZID")))
+				var zone string
+				t, n = v.line(p)
+				zone, pn = clean.LineN(p.Param("TZID"))
+				local := calDate(t, "")
+				if t = calDate(t, zone); t == local {
+					pn = clean.Counts{} // no zone in it
+				}
 			case "ORGANIZER", "ATTENDEE":
-				t = person(v.line(v.text(p)), v.line(p.Param("CN")))
+				var cn string
+				t, n = v.line(p)
+				cn, pn = clean.LineN(p.Param("CN"))
+				t = person(t, cn)
 			case "CATEGORIES":
-				t = strings.Join(filled(v.pieces(p, ',')), ", ")
+				var list []string
+				list, n = v.pieces(p, ',')
+				t = strings.Join(filled(list), ", ")
 			case "RRULE":
-				t = v.line(v.str(p))
+				t, n = clean.LineN(v.str(p))
 			default:
-				t = v.line(v.text(p))
+				t, n = v.line(p)
 			}
 			if t == "" {
 				continue // an empty value: kept in the attributes
 			}
 			used[i] = true
+			textN.Add(n)
+			paramN.Add(pn)
 			if l.join == "" {
 				lines = append(lines, l.label+": "+t)
 			} else {
@@ -612,13 +671,17 @@ func (v *vstate) event1(c *comp) {
 			switch p.Name {
 			case "TRIGGER":
 				if trigger == "" {
-					if trigger = v.line(v.str(p)); trigger != "" {
+					var n clean.Counts
+					if trigger, n = clean.LineN(v.str(p)); trigger != "" {
+						textN.Add(n)
 						continue
 					}
 				}
 			case "DESCRIPTION", "SUMMARY":
 				if desc == "" {
-					if desc = v.line(v.text(p)); desc != "" {
+					var n clean.Counts
+					if desc, n = v.line(p); desc != "" {
+						textN.Add(n)
 						continue
 					}
 				}
@@ -635,6 +698,8 @@ func (v *vstate) event1(c *comp) {
 		if v.block(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: gofastcore.ExpandLigatures(strings.Join(lines, "\n")),
 			Loc: vloc(c.offset, c.length, anchor)}) {
 			detailsAt = len(m.part.Blocks) - 1
+			m.cleaned.Add(textN)
+			a.inText.Add(paramN)
 		}
 	}
 
@@ -658,7 +723,7 @@ func (v *vstate) event1(c *comp) {
 	for i, p := range c.props {
 		at := len(m.attached)
 		switch {
-		case p.Name == "X-ALT-DESC" && strings.EqualFold(strings.TrimSpace(p.Param("FMTTYPE")), "text/html"):
+		case p.Name == "X-ALT-DESC" && strings.EqualFold(coreclean.TrimSpace(p.Param("FMTTYPE")), "text/html"):
 			used[i] = true
 			if hasDesc {
 				v.alts++
@@ -676,13 +741,15 @@ func (v *vstate) event1(c *comp) {
 			if name == "" {
 				name = p.Param("FILENAME")
 			}
-			mt := strings.ToLower(strings.TrimSpace(p.Param("FMTTYPE")))
+			mt := strings.ToLower(coreclean.TrimSpace(p.Param("FMTTYPE")))
 			if !mediaType(mt) {
 				mt = "application/octet-stream"
 			}
-			v.r.child(m, m.fileName(name), mt, v.decoded(p), true, true) // decoded owns its bytes
+			name, n := m.fileName(name)
+			a.inText.Add(n)
+			v.r.child(m, name, mt, v.decoded(p), true, true) // decoded owns its bytes
 		case p.Name == "ATTACH":
-			v.external("ATTACH", strings.TrimSpace(p.Value))
+			v.external("ATTACH", coreclean.TrimSpace(p.Value))
 		}
 		names = append(names, m.attached[at:]...)
 	}
@@ -757,34 +824,31 @@ func appleLabel(s string) string {
 func (v *vstate) card(c *comp) {
 	m := v.m
 	v.cards++
-	anchor := v.uid(c)
 	from := len(m.part.Blocks)
 	var a attrs
+	var anchor string
+	anchor, a.anchor = v.uid(c)
 	used := make([]bool, len(c.props))
 	typed := make([]bool, len(c.props)) // TYPE values written in the details
 
 	// Apple's labels of groups.
 	labels := map[string]string{}
 	labelAt := map[string]int{}
+	labelN := map[string]clean.Counts{} // what cleaning did to each, until it is given
 	for i, p := range c.props {
 		if p.Name == "X-ABLABEL" && p.Group != "" {
-			if t := v.line(v.text(p)); t != "" {
-				if _, ok := labels[strings.ToLower(p.Group)]; !ok {
-					labels[strings.ToLower(p.Group)] = appleLabel(t)
-					labelAt[strings.ToLower(p.Group)] = i
+			if t, n := v.line(p); t != "" {
+				g := strings.ToLower(p.Group)
+				if _, ok := labels[g]; !ok {
+					labels[g], labelAt[g], labelN[g] = appleLabel(t), i, n
 				}
 			}
 		}
 	}
 
-	// The heading: FN, else N, else ORG.
-	head := func(i int, t string) {
-		if t = gofastcore.ExpandLigatures(t); t != "" {
-			used[i] = true
-			p := c.props[i]
-			v.block(gofastcore.Block{Kind: gofastcore.KindHeading, Level: 1, Text: t, Loc: vloc(p.Offset, p.Length, anchor)})
-		}
-	}
+	// The heading: FN, else N, else ORG, which is in the details too and
+	// counted there (orgN, where those are not given).
+	var orgN clean.Counts
 	heading := func() bool {
 		for _, name := range []string{"FN", "N", "ORG"} {
 			for i, p := range c.props {
@@ -792,29 +856,35 @@ func (v *vstate) card(c *comp) {
 					continue
 				}
 				var t string
+				var n clean.Counts
 				switch name {
 				case "FN":
-					t = v.line(v.text(p))
+					t, n = v.line(p)
 				case "N":
-					n := v.structured(p)
+					var comps [][]string
+					comps, n = v.structured(p)
 					var words []string
 					for _, k := range []int{3, 1, 2, 0, 4} {
-						if k < len(n) {
-							if w := strings.Join(filled(n[k]), " "); w != "" {
+						if k < len(comps) {
+							if w := strings.Join(filled(comps[k]), " "); w != "" {
 								words = append(words, w)
 							}
 						}
 					}
 					t = strings.Join(words, " ")
 				case "ORG":
-					if n := v.pieces(p, ';'); len(n) > 0 {
-						t = n[0]
-					}
+					t, n = clean.LineN(vobj.Unescape(vobj.Split(v.str(p), ';')[0]))
 				}
 				if t != "" {
-					head(i, t)
-					if name == "ORG" {
-						used[i] = false // ORG is in the details too
+					given := v.block(gofastcore.Block{Kind: gofastcore.KindHeading, Level: 1, Text: gofastcore.ExpandLigatures(t), Loc: vloc(p.Offset, p.Length, anchor)})
+					switch {
+					case name == "ORG" && given:
+						orgN = n
+					case name != "ORG":
+						used[i] = true
+						if given {
+							m.cleaned.Add(n)
+						}
 					}
 					return true
 				}
@@ -826,32 +896,41 @@ func (v *vstate) card(c *comp) {
 
 	// The details.
 	var lines []string
+	var textN clean.Counts // what cleaning did to the values and types in them
 	for _, l := range cardLabels {
 		for i, p := range c.props {
 			if p.Name != l.name {
 				continue
 			}
 			var t string
+			var n clean.Counts
 			switch p.Name {
-			case "ORG", "ADR", "GENDER":
-				t = strings.Join(filled(v.pieces(p, ';')), ", ")
-			case "NICKNAME", "CATEGORIES":
-				t = strings.Join(filled(v.pieces(p, ',')), ", ")
+			case "ORG", "ADR", "GENDER", "NICKNAME", "CATEGORIES":
+				sep := byte(';')
+				if p.Name == "NICKNAME" || p.Name == "CATEGORIES" {
+					sep = ','
+				}
+				var list []string
+				list, n = v.pieces(p, sep)
+				t = strings.Join(filled(list), ", ")
 			default:
-				t = v.line(v.text(p))
+				t, n = v.line(p)
 			}
 			if t == "" {
 				continue
 			}
+			textN.Add(n)
 			used[i] = true
 			typed[i] = true
 			var types []string
 			seen := map[string]bool{}
 			for _, ty := range p.ParamValues("TYPE") {
 				for _, x := range strings.Split(ty, ",") {
-					if x = strings.ToLower(v.line(x)); x != "" && !seen[x] {
+					x, n := clean.LineN(x)
+					if x = strings.ToLower(x); x != "" && !seen[x] {
 						seen[x] = true
 						types = append(types, x)
+						textN.Add(n)
 					}
 				}
 			}
@@ -860,6 +939,8 @@ func (v *vstate) card(c *comp) {
 					used[labelAt[g]] = true
 					if !seen[lb] {
 						types = append(types, lb)
+						textN.Add(labelN[g])
+						delete(labelN, g) // given again for the group's next property
 					}
 				}
 			}
@@ -869,9 +950,11 @@ func (v *vstate) card(c *comp) {
 			lines = append(lines, l.label+": "+t)
 		}
 	}
-	if len(lines) > 0 {
-		v.block(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: gofastcore.ExpandLigatures(strings.Join(lines, "\n")),
-			Loc: vloc(c.offset, c.length, anchor)})
+	if len(lines) > 0 && v.block(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: gofastcore.ExpandLigatures(strings.Join(lines, "\n")),
+		Loc: vloc(c.offset, c.length, anchor)}) {
+		m.cleaned.Add(textN)
+	} else {
+		m.cleaned.Add(orgN)
 	}
 
 	// The notes.
@@ -889,14 +972,14 @@ func (v *vstate) card(c *comp) {
 		}
 		mt, data, inline := v.picture(p)
 		if !inline {
-			if uri := strings.TrimSpace(p.Value); uri != "" {
+			if uri := coreclean.TrimSpace(p.Value); uri != "" {
 				v.external(p.Name, uri)
 			}
 			continue
 		}
 		used[i] = true
 		at := len(m.part.Blocks)
-		v.r.image(m, mt, "", "", "", data)
+		v.r.image(m, mt, "", "", "", clean.Counts{}, data)
 		if len(m.part.Blocks) > at {
 			m.part.Blocks[at].Loc = vloc(p.Offset, p.Length, anchor)
 		}
@@ -919,7 +1002,7 @@ func (v *vstate) card(c *comp) {
 func (v *vstate) picture(p *vobj.Property) (string, []byte, bool) {
 	mt := ""
 	for _, t := range append(p.ParamValues("MEDIATYPE"), p.ParamValues("TYPE")...) {
-		t = strings.ToLower(strings.TrimSpace(t))
+		t = strings.ToLower(coreclean.TrimSpace(t))
 		switch {
 		case strings.HasPrefix(t, "image/"):
 			mt = t
@@ -936,7 +1019,7 @@ func (v *vstate) picture(p *vobj.Property) (string, []byte, bool) {
 		}
 		return mt, v.decoded(p), true
 	}
-	value := strings.TrimSpace(p.Value)
+	value := coreclean.TrimSpace(p.Value)
 	if len(value) < 5 || !strings.EqualFold(value[:5], "data:") {
 		return "", nil, false
 	}
@@ -945,7 +1028,7 @@ func (v *vstate) picture(p *vobj.Property) (string, []byte, bool) {
 		return "", nil, false
 	}
 	t, params, _ := strings.Cut(head, ";")
-	if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
+	if t = strings.ToLower(coreclean.TrimSpace(t)); t != "" {
 		mt = t
 	} else if mt == "" {
 		mt = "text/plain"
@@ -1006,13 +1089,15 @@ func (v *vstate) finish(pr vobj.Problems, what string) {
 		v.params(&a, "", p, false)
 		switch {
 		case v.cal && p.Name == "X-WR-CALNAME" && md.Title == "":
-			md.Title = gofastcore.ExpandLigatures(v.line(v.text(p)))
-			if md.Title != "" {
+			t, n := v.line(p)
+			if md.Title = gofastcore.ExpandLigatures(t); t != "" {
+				m.cleaned.Add(n)
 				continue
 			}
 		case v.cal && p.Name == "PRODID" && md.Application == "":
-			md.Application = v.line(v.text(p))
-			if md.Application != "" {
+			var n clean.Counts
+			if md.Application, n = v.line(p); md.Application != "" {
+				m.cleaned.Add(n)
 				continue
 			}
 		}
@@ -1026,6 +1111,7 @@ func (v *vstate) finish(pr vobj.Problems, what string) {
 	if !v.cal {
 		a.add("cards", strconv.Itoa(v.cards))
 	}
+	m.cleaned.Add(a.n)
 	for _, k := range a.keys {
 		if md.Extra == nil {
 			md.Extra = map[string]string{}

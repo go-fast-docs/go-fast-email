@@ -59,6 +59,11 @@ const (
 //	text.control_characters_removed
 //	                      control characters with no meaning as text were
 //	                      removed (info); the message gives the count
+//	text.c1_read_as_windows_1252
+//	                      code points from U+0080 to U+009F were read as
+//	                      the windows-1252 characters of their values, or
+//	                      replaced by U+FFFD where it has none; the
+//	                      message gives both counts
 //	input.repaired        a header section ended by a line that is not a
 //	                      header, lines of a delivery status report that
 //	                      are not header fields (read as text), a
