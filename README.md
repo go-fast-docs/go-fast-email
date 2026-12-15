@@ -166,14 +166,14 @@ it.
 |---|---|
 | `-format` | `json` (the default), `markdown` or `text` |
 | `-o file` | write to the file instead of standard output |
-| `-images` | sets `Options.Images`: `meta` (the default: a block for each picture, with its size and description), `data` (their bytes too) or `none` (no block; a picture's description is kept as a note); see image/\* under Bodies. It reaches the extractors of embedded documents too, so the pictures of a body or attachment handed to go-fast-html or go-fast-rtf follow it |
+| `-images` | sets `Options.Images`: `meta` (the default: a block for each picture, with its place, size and alternative text, which is its description), `data` (their bytes too) or `none` (no block for a picture; its alternative text is kept as a note); see image/\* under Bodies. It reaches the extractors of embedded documents too, so the pictures of a body or attachment handed to go-fast-html or go-fast-rtf follow it |
 | `-spans` | sets `Options.Spans`: report bold, italic and the like, and links, as spans. This library reads no formatting and its own blocks have no spans; the option reaches the bodies and attachments the command hands to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read), whose blocks then have them |
 | `-parts n`, `-parts a-b` | read only these messages, by number (a mailbox's messages count from 1) |
 | `-charset` | sets `Extractor.Charset`: the character set of text that declares none and is not UTF-8, used instead of the one recognised from its bytes; also for an HTML, text or CSV attachment whose set go-fast-html cannot determine |
 | `-password` | sets `Options.Password`, which reaches every extractor the command runs, those of embedded documents included; none of the formats the command reads (this library, go-fast-html, go-fast-rtf) uses it today |
 | `-max-message-bytes` | `Extractor.MaxMessageBytes`: bytes of one message held in memory (0: the default, 256 MiB; -1: no limit) |
-| `-max-decoded-bytes` | `Limits.MaxDecodedBytes`: bytes decoded in a file and its embedded documents (0: the default, 2 GiB; -1: no limit) |
-| `-max-text-bytes` | `Limits.MaxTextBytes`: bytes of text in a document and its embedded documents (0: the default, 256 MiB; -1: no limit) |
+| `-max-decoded-bytes` | `Limits.MaxDecodedBytes`: bytes of the parts decoded or read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit) |
+| `-max-text-bytes` | `Limits.MaxTextBytes`: bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit) |
 | `-quiet` | say nothing on standard error about documents that were read; failures are still reported |
 | `-version` | print the version and exit |
 
@@ -190,26 +190,22 @@ Markdown and text only; JSON always has everything.
 | `-children` (default true) | in Markdown and text, include embedded documents (attachments, members), each after a line naming it; -children=false leaves them out; `-children=separate` writes each embedded document, in every format, as a document of its own after its parent, its `source.origin` saying where it stands (in JSON, one line per document) |
 
 This library itself produces no running headers, stored part or display
-reason; the flags matter for documents that carry them, such as an HTML
-body read by go-fast-html. With `-children`, core renders each child after
+reason, and of the stored kinds `outside_parts` alone; the other flags
+matter for documents that carry them, such as an HTML body read by
+go-fast-html. With `-children`, core renders each child after
 the message's own parts, depth first, after a line naming it
 (`[child 1: report.rtf]` in text, `<!-- child 1: report.rtf -->` in
 Markdown); an HTML-only message's text is therefore in its child.
 
 The kinds `-stored` accepts are core's `gofastcore.StoredKindNames()`,
 which include those go-fast-html (`manifest_item`, `stylesheet`) and
-go-fast-rtf (`custom_property`) write. This library writes none with
-go-fast-core v0.8.1, the version it is built with. The text a multipart
+go-fast-rtf (`custom_property`) write. This library writes one,
+`outside_parts` (`gofastcore.StoredOutsideParts`): the text a multipart
 body holds outside its parts (the MIME preamble and epilogue, such as
-"This is a multi-part message in MIME format.") is text no mail program
-shows, and belongs with stored data: its notes are marked
-`Attrs["stored"] = "outside_parts"`, and Markdown and text then leave
-them out unless `-stored` or `-stored=outside_parts` is given, as soon
-as the go-fast-core of the build lists that kind
-(`gofastcore.StoredKindNames()`). v0.8.1 does not list it, and
-`Validate` refuses a kind core does not list, so with v0.8.1 the notes
-carry no stored kind and Markdown and text print them, as before. JSON
-has the notes either way.
+"This is a multi-part message in MIME format."), which no mail program
+shows. Its notes have `Attrs["stored"] = "outside_parts"`, and Markdown
+and text leave them out unless `-stored` or `-stored=outside_parts` is
+given. JSON has the notes either way.
 An HTML body's `<!-- comments -->` are stored `markup_comment` by
 go-fast-html: left out by default, shown with `-stored=markup_comment` or
 `-stored`. HTML that an Outlook message keeps
@@ -248,7 +244,9 @@ compound file, as the file names it (`__substg1.0_1000001F`, or under an
 embedded message's storage), and `Loc.Offset`/`Length` its bytes there
 (UTF-16, or the message's code page), through the character set and the
 cleaning as for a MIME body. A body read from a TNEF stream (`winmail.dat`),
-or under a storage whose name holds a control character, is not placed.
+is not placed. A control character in the name of a storage is written
+escaped in `Loc.Path`, as go-fast-core's `PathEscape` does (`%01`), and
+`PathUnescape` gives the name back; a name with none is as the file has it.
 
 - A block of a text body: from the start of its first line to the end of
   its last, line break left out, as the body is written. Through its
@@ -444,14 +442,27 @@ UTF-8, and `utf-16` without a byte order mark is big-endian (RFC 2781).
 
 Where a set leaves a byte or a pair undefined, the decoding is the
 Encoding Standard's: a byte 0x80 to 0x9F a single-byte code page leaves
-undefined is the C1 control of the same value, which the text conventions
-remove (`text.control_characters_removed`); any other byte or pair that
+undefined is the code point of the same value (0x81 in windows-1252 is
+U+0081), which in text follows the rule for U+0080 to U+009F below; any other byte or pair that
 makes no character, and a lead byte at the end of the text, are U+FFFD
 with a `text.unmapped_glyphs` warning that names the set. A character set
 that is not decoded (UTF-7, ...) is not guessed at: bytes outside ASCII
 become U+FFFD with the same warning (none when the text is all ASCII,
 since then nothing is lost). The tables' sources are in go-fast-core's
 NOTICE.
+
+**A code point from U+0080 to U+009F is read as the windows-1252
+character of its value**, as in every go-fast library (go-fast-core's
+README, Text conventions): U+0080 is the euro sign, U+0092 the
+apostrophe, U+0085 the ellipsis, which is text and not white space or a
+line end, and the five windows-1252 leaves undefined (U+0081, U+008D,
+U+008F, U+0090, U+009D) are U+FFFD; none is removed. Text has one when
+it is written as the code point itself (in UTF-8 or UTF-16, a `.msg`'s
+strings among them), or when a byte decodes to one: the undefined bytes
+above, and 0x80 to 0x9F in a set that has no characters there, such as
+ISO-8859-2. The bytes 0x80 to 0x9F of text declared
+windows-1252 or ISO-8859-1 are windows-1252 characters as decoded, and
+no such code points. `text.c1_read_as_windows_1252` gives the counts.
 
 In a `.msg`, 8-bit strings are read in `PR_MESSAGE_CODEPAGE`, else in
 `PR_INTERNET_CPID`. When that is UTF-8 and a string is not valid UTF-8,
@@ -627,9 +638,8 @@ own:
   provenance. Headers are in `Metadata.Extra` (a single message) or a
   `note` of type `headers` (a mailbox); the preamble and epilogue are
   `note`s of type `mime_preamble` and `mime_epilogue`. Whatever their
-  length or content. (Being stored data, which the preamble and epilogue
-  are to be marked as once go-fast-core lists the kind, see `-stored`
-  above, is no display reason either.)
+  length or content. (Being stored data, as the preamble and epilogue
+  are, see `-stored` above, is no display reason either.)
 - A text/plain body declares nothing about display.
 - HTML and RTF bodies, and every attachment, go to `ExtractChild`; their
   extractor reports what their format declares.
@@ -667,7 +677,8 @@ severity is the highest of theirs.
 | `email.alternatives` (warning) | The message has alternative bodies |
 | `text.unmapped_glyphs` | A character set not decoded, bytes not valid in the one declared, or bytes outside ASCII in text that declares no set and whose set is not certain |
 | `text.encoding_detected` | Text that declares no character set (or US-ASCII) and is not UTF-8 was read in the set recognised from its bytes, which the message names; one warning per message, listing the sets when there are several |
-| `text.control_characters_removed` | Control characters with no meaning as text were removed from the message (info): from its body (text/plain, an Outlook body, stored text), the values of its header fields (every field, the Message-ID included; for an Outlook message, its subject, names and addresses, transport headers and message id) and image descriptions, after decoding. Tab and line ends are not counted; file names, the `From ` line of a mailbox and a TNEF stream's message id are not counted. The message gives the count. Terminal colour codes in build logs are the usual source: their ESC is removed |
+| `text.control_characters_removed` | Control characters with no meaning as text (the C0 controls and U+007F) were removed from the message (info), after decoding: "2 control characters with no meaning as text were removed from the message". Tab and line ends are not counted, nor is a code point from U+0080 to U+009F, which is not removed (next row). Counted in every text the document gives: the body (text/plain, an Outlook body, the preamble and epilogue), the header fields and the mailbox's `From ` line, the names of attachments, the descriptions of pictures, the properties and parameters of a calendar or a contact. Each is counted once, though the metadata and a block both give it, and only as far as it is given: not what a bound or the limit on text leaves out, nor a name given nowhere. The text of a warning and a media type are not counted. An HTML, RTF or other body handed to `ExtractChild` is counted by its extractor, on its own document. The message names what was read: "the message", "the calendar", "the contact list", "the text", "the delivery report". Terminal colour codes in build logs are the usual source: their ESC is removed |
+| `text.c1_read_as_windows_1252` | Code points from U+0080 to U+009F were read as the windows-1252 characters of their values, and those of the five values windows-1252 leaves undefined were replaced by U+FFFD (Character sets, above; warning: the text is one of two ways the input can be read). Counted in the same texts as the row above, and the message names what was read in the same way, in go-fast-core's words (`C1ReadAsWindows1252Message`): "3 characters in the range U+0080 to U+009F in the message were read as the windows-1252 characters they stand for (U+0080, for example, as the euro sign); 1 more with no windows-1252 character was replaced by U+FFFD" |
 | `input.repaired` | A header section ended by a line that is not a header; a `Date` header that is not a date that can be read, kept as written in `Metadata.Extra["date"]` (info; a single message); lines of a delivery status report that are not header fields, read as text (info); a multipart body without closing boundary or without any boundary; base64 with characters outside its alphabet; a part whose transfer encoding is not base64, quoted-printable, 7bit, 8bit or binary, read as it is (severity warning: its text may be wrong); an unreadable compressed RTF body; a compressed RTF body cut short, read as far as it goes (the stream has fewer bytes than the compressed size its header states, or gives fewer bytes of RTF than the raw size it states; the message gives both counts; severity warning); a damaged TNEF stream (cut short, a wrong checksum, an unreadable property list); an Outlook compound file whose short streams cannot be read (the properties in them are missing; severity error); an Outlook property stream the compound file cannot give in full, as one that states more bytes than the file has or whose sectors lie past the file's end (what cannot be read is missing; severity error; the streams named by their paths, once per part); in a calendar or contact list, an unmatched `END`, a missing `END`, lines that are not content lines (see Content lines) |
 | `input.external_reference` | An Outlook attachment by reference names a file outside the message; a `message/external-body` part names content elsewhere (its URL or file is in the message; nothing is fetched); a calendar's `ATTACH` or a card's `PHOTO` or `LOGO` is given by a URI. Worded by go-fast-core's `ExternalReferenceMessage`, as in every go-fast library (each format has one of the three kinds): `1 reference to a file or address outside the document (an attachment's path: "C:\\a.doc"); nothing was fetched`, or `2 references to files or addresses outside the document (attachments' paths: "C:\\a.doc"; "C:\\b.doc"); nothing was fetched`. The number is of places, as core's README counts them: each attachment, part or property that refers outside counts, the same path or address given twice counting twice; the first eight distinct values are named, followed by "and others" when there are more. The count has no bound |
 | `input.unread_content` | An Outlook calendar item (an appointment or a meeting request, response or cancellation), task, contact or contact list, in an Outlook message or a TNEF stream, whose details are in named properties, which are not read: its time and place, its dates and status, its addresses and numbers, its members. One warning for the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library: "1 calendar item's time and place". The item is known by its message class (`IPM.Appointment`, `IPM.Schedule.Meeting.*`, `IPM.Task`, `IPM.TaskRequest.*`, `IPM.Contact`, `IPM.DistList`, and a recurring meeting's exception, `IPM.OLE.CLASS.{00061055-0000-0000-C000-000000000046}`); a message of another class, or one with no named properties, says nothing |
@@ -717,7 +728,8 @@ count, where it cuts:
   reads, are not read.
 - An encoded word: 4,096 bytes of encoded text and a character set name
   of 100 bytes. A longer one is left as written.
-- A mailbox `From ` line: its first 1,024 bytes in the headers note.
+- A mailbox `From ` line: its first 1,024 bytes in the headers note, of
+  the line as written and of its text, which can be longer.
 - An image description: 4,096 bytes.
 - The character set name passed on in the media type of an embedded
   document: 63 bytes (the longest registered name is 45). A longer one is
