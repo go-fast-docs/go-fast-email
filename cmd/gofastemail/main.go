@@ -47,6 +47,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-email"
 	"github.com/go-fast-docs/go-fast-html"
 	"github.com/go-fast-docs/go-fast-rtf"
@@ -70,11 +71,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var (
 		format     = flags.String("format", "json", "what to print: json, markdown or text")
 		output     = flags.String("o", "", "write to this file instead of standard output")
-		images     = flags.String("images", "meta", "pictures: meta (a block for each, with its size and description), data (their bytes too) or none (no block; a picture's description is kept as a note); also for the bodies and attachments handed to go-fast-html and go-fast-rtf")
+		images     = flags.String("images", "meta", "pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no block for a picture; its alternative text is kept as a note); also for the bodies and attachments handed to go-fast-html and go-fast-rtf")
 		spans      = flags.Bool("spans", false, "report bold, italic and the like, and links, as spans, in the bodies and attachments handed to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read); the blocks this library makes itself have no spans")
 		parts      = flags.String("parts", "", "messages to read, by number: 3, or 2-5 (a mailbox's messages count from 1)")
-		password   = flags.String("password", "", "password passed to the extractor of encrypted attachments")
-		maxBytes   = flags.Int64("max-decoded-bytes", 0, "bytes of the parts decoded or read in a file and its embedded documents (0: the default, 2 GiB; -1: no limit)")
+		password   = flags.String("password", "", "password of encrypted files embedded in a file (no format this command reads uses one)")
+		maxBytes   = flags.Int64("max-decoded-bytes", 0, "bytes of the parts decoded or read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)")
 		maxText    = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)")
 		maxMessage = flags.Int64("max-message-bytes", 0, "bytes of one message held in memory (0: the default, 256 MiB; -1: no limit)")
 		cs         = flags.String("charset", "", "the character set of text that declares none and is not UTF-8 (shift_jis, gbk, windows-1251), instead of the one recognised from its bytes; also for HTML, text and CSV attachments whose set go-fast-html cannot determine")
@@ -385,7 +386,7 @@ func mediaType(v string) string {
 		return t
 	}
 	t, _, _ := strings.Cut(v, ";")
-	return strings.ToLower(strings.TrimSpace(t))
+	return strings.ToLower(clean.TrimSpace(t))
 }
 
 // charsetOf returns the charset parameter of a media type, as the

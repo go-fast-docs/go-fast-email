@@ -664,3 +664,30 @@ func TestChildrenActiveContent(t *testing.T) {
 		t.Errorf("the RTF attachment: no PRINT field in input.active_content: %+v", rtf.Warnings)
 	}
 }
+
+// The help of a flag the go-fast commands share is the same sentence in
+// each of them, but for what is the format's own. These are the
+// sentences of the flags this command shares; a change here is a change
+// to make in the other commands.
+func TestSharedFlagHelp(t *testing.T) {
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"-h"}, &out, &errs); code != 0 {
+		t.Fatalf("status %d: %s", code, errs.String())
+	}
+	help := strings.Join(strings.Fields(errs.String()), " ")
+	for _, want := range []string{
+		"-format string what to print: json, markdown or text (default \"json\")",
+		"-o string write to this file instead of standard output",
+		"-images string pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no block for a picture; its alternative text is kept as a note); also for the bodies and attachments handed to go-fast-html and go-fast-rtf (default \"meta\")",
+		"-spans report bold, italic and the like, and links, as spans, in the bodies and attachments",
+		"-password string password of encrypted files embedded in a file (no format this command reads uses one)",
+		"-max-decoded-bytes int bytes of the parts decoded or read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)",
+		"-max-text-bytes int bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)",
+		"-quiet say nothing about files that were read; failures are still reported",
+		"-version print the version and exit",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the help has no %q", want)
+		}
+	}
+}
