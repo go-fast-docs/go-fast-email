@@ -55,7 +55,7 @@ func (e *Extractor) tnefDocument(ctx context.Context, data []byte, opts *gofastc
 	if err != nil {
 		return nil, fmt.Errorf("gofastemail: %v: %w", err, gofastcore.ErrMalformed)
 	}
-	ctx, text := gofastcore.WithTextBudget(ctx, opts.Limits)
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, opts.Limits, int64(len(data)))
 	defer text.Close()
 	ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 	defer dec.Close()

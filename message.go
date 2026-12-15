@@ -66,6 +66,11 @@ type reader struct {
 	e    *Extractor
 	ctx  context.Context
 	opts *gofastcore.Options
+	// size is that of the file read, for the limit on text of a message
+	// attached to an Outlook message (msgStorage): it is a storage of
+	// the same file, and has no size of its own. 0 for a reader that
+	// reads no Outlook message.
+	size int64
 	text *gofastcore.TextBudget
 	dec  *gofastcore.DecodeBudget
 	doc  *gofastcore.Document
@@ -1604,7 +1609,7 @@ func (r *reader) textChild(m *message, name string, params map[string]string, da
 // textDocument reads a text/plain part in the character set label,
 // encoded as enc says, into a document of one part of kind body.
 func (e *Extractor) textDocument(ctx context.Context, label string, enc textbody.Options, data []byte, opts *gofastcore.Options) (*gofastcore.Document, error) {
-	ctx, text := gofastcore.WithTextBudget(ctx, opts.Limits)
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, opts.Limits, int64(len(data)))
 	defer text.Close()
 	ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 	defer dec.Close()
