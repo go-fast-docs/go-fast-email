@@ -1,7 +1,10 @@
 package gofastemail_test
 
 import (
+	"bytes"
 	"fmt"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -12,7 +15,26 @@ import (
 // by name is read where RFC 5322 defines the name, at the offset the RFC
 // gives it, and no other. A date that cannot be read is kept as written
 // and flagged.
+//
+// It sets time.Local, which a timer of a test before it may still read,
+// as far as the race detector knows: go-fast-core's limittest samples the
+// heap with a ticker, and a tick that nothing received reads time.Local
+// with no order to what follows. So it runs in a process of its own.
 func TestDateHeader(t *testing.T) {
+	const alone = "GOFASTEMAIL_TEST_ALONE"
+	if os.Getenv(alone) == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(exe, "-test.run=^TestDateHeader$", "-test.v")
+		cmd.Env = append(os.Environ(), alone+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !bytes.Contains(out, []byte("--- PASS: TestDateHeader ")) {
+			t.Errorf("%v\n%s", err, out)
+		}
+		return
+	}
 	const unread = "the Date header is not a date that can be read; it is kept as written in Metadata.Extra[\"date\"]"
 	cases := []struct {
 		date string
