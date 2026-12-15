@@ -775,9 +775,9 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 			m.cuts(c)
 		}
 		v, n := clean.LineN(d)
-		ht := headerText{key: key, name: clean.Line(f.Name), value: v, n: n}
+		ht := headerText{key: key, name: clean.Line(f.Name), value: v}
 		if n != (clean.Counts{}) {
-			ht.raw = d
+			ht.cleaned = &cleanedValue{raw: d, n: n}
 		}
 		fields = append(fields, ht)
 	}
@@ -882,16 +882,16 @@ func (r *reader) readMessage(m *message, raw []byte, number int, envelope string
 // countField counts what cleaning did to a field of the message's header,
 // given in full.
 func (m *message) countField(f headerText) {
-	if f.n == (clean.Counts{}) {
+	if f.cleaned == nil {
 		return
 	}
-	m.cleaned.Add(f.n)
+	m.cleaned.Add(f.cleaned.n)
 	if strings.HasPrefix(f.key, "content-") {
 		if m.headN == nil {
 			m.headN = map[string]clean.Counts{}
 		}
 		if _, ok := m.headN[f.key]; !ok { // the first is the one read (Header.Get)
-			m.headN[f.key] = f.n
+			m.headN[f.key] = f.cleaned.n
 		}
 	}
 }
@@ -914,10 +914,10 @@ func (m *message) countFields(fields []headerText, heading, headers, note bool) 
 			switch {
 			case heading:
 				m.countField(f)
-			case f.n != (clean.Counts{}) && at < maxNameBytes:
+			case f.cleaned != nil && at < maxNameBytes:
 				// The part's name has the start of the subject all the
 				// same.
-				m.cleaned.Add(clean.LinePart(f.raw, 0, len(clean.Cut(f.value, maxNameBytes-at))))
+				m.cleaned.Add(clean.LinePart(f.cleaned.raw, 0, len(clean.Cut(f.value, maxNameBytes-at))))
 			}
 			at += len(f.value) + 1
 		case isShown(f.key):
@@ -928,8 +928,8 @@ func (m *message) countFields(fields []headerText, heading, headers, note bool) 
 			m.countField(f)
 		case f.key == "message-id" && !id && f.value != "":
 			// The blocks have it as their anchor.
-			if id = true; heading || headers {
-				m.cleaned.Add(f.n)
+			if id = true; f.cleaned != nil && (heading || headers) {
+				m.cleaned.Add(f.cleaned.n)
 			}
 		}
 	}
@@ -1880,13 +1880,18 @@ func epilogueAt(at int, body, epilogue []byte) int {
 }
 
 // headerText is a header field as text: its name in lowercase (its key),
-// as written, and its value decoded, in the order of the header; and what
-// cleaning did to the value, with the value before it where that is
-// anything (raw).
+// as written, and its value decoded, in the order of the header; and,
+// where cleaning the value did anything, what it did (nil otherwise: few
+// values need it, and a mailbox has many).
 type headerText struct {
 	key, name, value string
-	raw              string
-	n                clean.Counts
+	cleaned          *cleanedValue
+}
+
+// cleanedValue is a value before it was cleaned, and what cleaning did.
+type cleanedValue struct {
+	raw string
+	n   clean.Counts
 }
 
 // placeChild says where the embedded document d, about to be added to the
