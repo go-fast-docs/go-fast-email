@@ -61,7 +61,7 @@ func (r *reader) reportChild(m *message, name, mediatype, mime string, data []by
 //     with every field in the metadata (a name given in several groups
 //     with its values joined by "\n", in order).
 func (e *Extractor) reportDocument(ctx context.Context, mediatype string, data []byte, opts *gofastcore.Options) (*gofastcore.Document, error) {
-	ctx, text := gofastcore.WithTextBudget(ctx, opts.Limits)
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, opts.Limits, int64(len(data)))
 	defer text.Close()
 	ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 	defer dec.Close()

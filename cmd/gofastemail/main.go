@@ -76,9 +76,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		parts      = flags.String("parts", "", "messages to read, by number: 3, or 2-5 (a mailbox's messages count from 1)")
 		password   = flags.String("password", "", "password of encrypted files embedded in a file (no format this command reads uses one)")
 		maxBytes   = flags.Int64("max-decoded-bytes", 0, "bytes of the parts decoded or read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)")
-		maxText    = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)")
+		maxText    = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit)")
 		maxMessage = flags.Int64("max-message-bytes", 0, "bytes of one message held in memory (0: the default, 256 MiB; -1: no limit)")
 		cs         = flags.String("charset", "", "the character set of text that declares none and is not UTF-8 (shift_jis, gbk, windows-1251), instead of the one recognised from its bytes; also for HTML, text and CSV attachments whose set go-fast-html cannot determine")
+		timeout    = flags.Duration("timeout", defaultTimeout, timeoutHelp)
 		quiet      = flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 		version    = flags.Bool("version", false, "print the version and exit")
 	)
@@ -110,6 +111,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if *format != "json" && *format != "markdown" && *format != "text" {
 		return fail("unknown format %q: json, markdown or text", *format)
+	}
+	if *timeout < 0 {
+		return fail("-timeout wants 0 (no limit) or more, not %v", *timeout)
 	}
 	opts := gofastcore.Options{Password: *password, Spans: *spans}
 	opts.Limits.MaxDecodedBytes, opts.Limits.MaxTextBytes = *maxBytes, *maxText
@@ -192,7 +196,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(inputs) == 1 {
 		jsonOpts = &gofastcore.JSONOptions{Indent: "  "}
 	}
-	var buf []byte // see jsonWholeMax
 
 	written := 0
 	for _, path := range inputs {
@@ -202,14 +205,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		o := opts
 		o.Name = filepath.Base(path)
-		doc, err := extractor.ExtractFile(ctx, path, &o)
+		fctx, timed := startFile(ctx, *timeout)
+		doc, err := extractor.ExtractFile(fctx, path, &o)
+		err = timed(err)
 		if err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", path, err)
 			status = 1
 			continue
 		}
 		if !*quiet {
-			if note := doc.Remarks(); note != "" {
+			if note := doc.Remarks("-max-decoded-bytes", "-max-text-bytes", "-max-message-bytes=Extractor.MaxMessageBytes"); note != "" {
 				fmt.Fprintf(stderr, "%s: %s\n", path, note)
 			}
 		}
@@ -229,17 +234,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				if len(docs) > 1 {
 					o = nil // one line per document
 				}
-				if d.Source.Size > jsonWholeMax {
-					err = writeJSON(w, d, o)
-				} else {
-					buf, err = d.AppendJSON(buf[:0], o)
-					if err == nil {
-						buf = append(buf, '\n')
-						_, err = w.Write(buf)
-					}
-					if cap(buf) > jsonBufferLimit {
-						buf = nil
-					}
+				if err = d.WriteJSON(w, o); err == nil {
+					err = w.WriteByte('\n')
 				}
 			case "markdown":
 				if len(inputs) > 1 && i == 0 {
@@ -407,40 +403,6 @@ func headerPresent(v string) bool {
 		return strings.EqualFold(params["header"], "present")
 	}
 	return false
-}
-
-// jsonWholeMax is the size of the largest input whose document's JSON is
-// made whole before it is written: in a buffer reused from one document
-// to the next (dropped when it grows past jsonBufferLimit), which is
-// faster for the many small messages of a batch. The JSON of a larger
-// document is written a part at a time (writeJSON), never held whole
-// beside the document: for a message of 100 MiB, the JSON made whole
-// held hundreds of MiB more.
-const jsonWholeMax = 1 << 20 // 1 MiB
-
-// jsonBufferLimit is the largest JSON buffer kept from one document to
-// the next; a buffer larger than this after a document is dropped, so
-// that one large document does not hold its memory for the rest of the
-// run.
-const jsonBufferLimit = 64 << 20 // 64 MiB
-
-// writeJSON writes the JSON of d to w, and a newline: the bytes
-// AppendJSON gives, written a part at a time (go-fast-core's JSONWriter),
-// so that the JSON of a large document is never held whole beside it.
-func writeJSON(w io.Writer, d *gofastcore.Document, o *gofastcore.JSONOptions) error {
-	jw := gofastcore.NewJSONWriter(w, d, o)
-	for i := range d.Parts {
-		if err := jw.WritePart(&d.Parts[i]); err != nil {
-			return err
-		}
-	}
-	if err := jw.WriteChildren(d.Children); err != nil {
-		return err
-	}
-	if err := jw.WriteWarnings(d.Warnings); err != nil {
-		return err
-	}
-	return jw.Close()
 }
 
 // moduleVersion is the version this command was built from.

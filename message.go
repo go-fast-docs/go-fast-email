@@ -66,6 +66,11 @@ type reader struct {
 	e    *Extractor
 	ctx  context.Context
 	opts *gofastcore.Options
+	// size is that of the file read, for the limit on text of a message
+	// attached to an Outlook message (msgStorage): it is a storage of
+	// the same file, and has no size of its own. 0 for a reader that
+	// reads no Outlook message.
+	size int64
 	text *gofastcore.TextBudget
 	dec  *gofastcore.DecodeBudget
 	doc  *gofastcore.Document
@@ -715,7 +720,7 @@ func (r *reader) eml(src io.ReaderAt, size int64) (*gofastcore.Document, error) 
 	r.doc.Source = gofastcore.Source{Format: "eml", Name: r.opts.Name, MIME: "message/rfc822", Size: size}
 	m := &message{inline: true, def: r.e.Charset, base: bom, placed: true}
 	if size > n {
-		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("message of %d bytes read to %d", size, n))
+		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("message of %d bytes read to %d (Extractor.MaxMessageBytes)", size, n))
 	}
 	r.readMessage(m, raw, 1, "", h, bodyAt, prob)
 	if err := r.ctx.Err(); err != nil {
@@ -1604,7 +1609,7 @@ func (r *reader) textChild(m *message, name string, params map[string]string, da
 // textDocument reads a text/plain part in the character set label,
 // encoded as enc says, into a document of one part of kind body.
 func (e *Extractor) textDocument(ctx context.Context, label string, enc textbody.Options, data []byte, opts *gofastcore.Options) (*gofastcore.Document, error) {
-	ctx, text := gofastcore.WithTextBudget(ctx, opts.Limits)
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, opts.Limits, int64(len(data)))
 	defer text.Close()
 	ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 	defer dec.Close()

@@ -15,7 +15,7 @@ also uses go-fast-html and go-fast-rtf.
 | 200 | 0.47 s | 31 MB | 0.13 s | 94 MB |
 | 400 | 0.43 s | 40 MB | 0.09 s | 219 MB |
 
-**Large messages.** A message's bytes are let go as soon as nothing still to be read is in them, text that needs no cleaning is not copied to be cleaned, and the command writes the JSON of an input of more than 1 MiB a part at a time, never whole. The command on one message of about 100 MiB, its peak heap (the heap's objects, in use or not yet collected, sampled every 0.1 ms) and the process's peak resident size, median of 5 runs (`GOMAXPROCS=2`, Go's default `GOGC`; v0.12.0, then this release; measured on 2026-12-10):
+**Large messages.** A message's bytes are let go as soon as nothing still to be read is in them, text that needs no cleaning is not copied to be cleaned, and the command writes the JSON as it goes, never whole. The command on one message of about 100 MiB, its peak heap (the heap's objects, in use or not yet collected, sampled every 0.1 ms) and the process's peak resident size, median of 5 runs (`GOMAXPROCS=2`, Go's default `GOGC`; v0.12.0, then this release; measured on 2026-12-10):
 
 | Message | Text: heap | Resident | JSON: heap | Resident |
 |---|---|---|---|---|
@@ -149,10 +149,8 @@ file named on the command line is read whatever its name, so a
 winmail.dat is read when it is named. With one input the JSON is
 indented; with several, each document is one line of JSON, and in
 Markdown and text a line naming the file comes before each document.
-The JSON of an input of more than 1 MiB is written a part at a time
-(go-fast-core's `JSONWriter`), never held whole; a smaller one's is made
-whole first, in a buffer reused from one document to the next, which is
-faster for the many small messages of a batch. The bytes are the same.
+The JSON is written as it goes (go-fast-core's `Document.WriteJSON`),
+never held whole beside the document.
 Only the documents go to standard output. A document with warnings of
 severity error, its own or those of its embedded documents (an
 attachment that could not be read carries `child.failed` on the embedded
@@ -173,7 +171,8 @@ it.
 | `-password` | sets `Options.Password`, which reaches every extractor the command runs, those of embedded documents included; none of the formats the command reads (this library, go-fast-html, go-fast-rtf) uses it today |
 | `-max-message-bytes` | `Extractor.MaxMessageBytes`: bytes of one message held in memory (0: the default, 256 MiB; -1: no limit) |
 | `-max-decoded-bytes` | `Limits.MaxDecodedBytes`: bytes of the parts decoded or read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit) |
-| `-max-text-bytes` | `Limits.MaxTextBytes`: bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit) |
+| `-max-text-bytes` | `Limits.MaxTextBytes`: bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit) |
+| `-timeout` | the longest one file may take, with the files embedded in it (a duration such as `10s`; 30s by default, `0` for no limit): one that takes longer fails with a line that names it and the limit, nothing of it is written, and the next is read. The default comes from measurement: on a Raspberry Pi 4 with 2 GB the slowest legitimate file that fitted in its memory took 23.8 s beside other work; a PDF report of 423 MB, read there with `GOMEMLIMIT=1000MiB`, took 36.7 s and needs a longer `-timeout` on such a board. |
 | `-quiet` | say nothing on standard error about documents that were read; failures are still reported |
 | `-version` | print the version and exit |
 
@@ -688,7 +687,7 @@ severity is the highest of theirs.
 
 ## Errors
 
-The errors are listed at `Extractor.Extract`. When `Extract` fails because its input could not be read, `errors.Is` finds both `ErrMalformed` and the reader's own error; when the context is done, the error is the context's.
+The errors are listed at `Extractor.Extract`. When `Extract` fails because its input could not be read, `errors.Is` finds both `ErrMalformed` and the reader's own error; when the context is done, the error is the context's. The library sets no limit of time of its own: a program sets one by giving `Extract` a context with a deadline (`context.WithTimeout`), and a service that reads untrusted files must.
 
 ## Limits
 
@@ -696,7 +695,7 @@ The errors are listed at `Extractor.Extract`. When `Extract` fails because its i
 |---|---|---|
 | `Limits.MaxInputBytes` | 16 GiB | `ErrLimitExceeded` |
 | `Limits.MaxDecodedBytes` | 2 GiB, shared with embedded documents; in an Outlook message, every byte read from a property stream counts, since streams can share sectors | Later parts are listed, not read |
-| `Limits.MaxTextBytes` | core's 256 MiB, shared with embedded documents; each message of a mailbox takes `BlockCost` | The part is cut; its later embedded documents are listed, not read (an Outlook attachment's data is not read either: it is listed with its size); later messages of a mailbox are not read |
+| `Limits.MaxTextBytes` | core's: 256 MiB and 8 times the size of the file, shared with embedded documents; each message of a mailbox takes `BlockCost` | The part is cut; its later embedded documents are listed, not read (an Outlook attachment's data is not read either: it is listed with its size); later messages of a mailbox are not read |
 | `Limits.MaxParts` | 1,000,000 messages in a mailbox | The first are read |
 | `Limits.MaxDepth` | core's 4 | Deeper documents are listed, with `limit.exceeded` (an Outlook attachment's data is then not read: it is listed with its size) |
 | `Extractor.MaxMessageBytes` | 256 MiB held in memory for one message | The message, or an Outlook property, is read to that length |

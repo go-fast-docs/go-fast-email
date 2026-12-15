@@ -214,11 +214,11 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	}
 	var head [lookVobj]byte
 	n, _ := r.ReadAt(head[:], 0)
-	ctx, text := gofastcore.WithTextBudget(ctx, opts.Limits)
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, opts.Limits, size)
 	defer text.Close()
 	ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 	defer dec.Close()
-	rd := &reader{e: e, ctx: ctx, opts: opts, text: text, dec: dec}
+	rd := &reader{e: e, ctx: ctx, opts: opts, size: size, text: text, dec: dec}
 	if f := vobjFormat(head[:n]); f != "" {
 		// Before the test for a message: a content line looks like a
 		// header field.

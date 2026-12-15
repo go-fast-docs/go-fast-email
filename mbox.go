@@ -99,7 +99,7 @@ func (r *reader) mboxMessage(src io.ReaderAt, s span, number int) gofastcore.Par
 	m := &message{def: r.e.Charset}
 	n := s.end - s.start
 	if limit := r.e.maxMessage(); n > limit {
-		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("message of %d bytes read to %d", n, limit))
+		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("message of %d bytes read to %d (Extractor.MaxMessageBytes)", n, limit))
 		n = limit
 	}
 	buf := getBuffer(n)

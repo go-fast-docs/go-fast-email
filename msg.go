@@ -304,9 +304,9 @@ func (p *props) damaged(name string, err error) {
 // limit, which are read to that length.
 func (p *props) long(id, typ uint16, size int64) {
 	p.m.warnEach(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "long property", fmt.Sprintf("%d %04X%04X", p.serial, id, typ),
-		fmt.Sprintf("%d bytes", size), fmt.Sprintf("a property of %d bytes read to %d", size, p.limit), true,
+		fmt.Sprintf("%d bytes", size), fmt.Sprintf("a property of %d bytes read to %d (Extractor.MaxMessageBytes)", size, p.limit), true,
 		func(count, list string) string {
-			return fmt.Sprintf("%s properties longer than %d bytes are read to that length (%s)", count, p.limit, list)
+			return fmt.Sprintf("%s properties longer than %d bytes (Extractor.MaxMessageBytes) are read to that length (%s)", count, p.limit, list)
 		})
 }
 
@@ -490,13 +490,14 @@ func (r *reader) msgFile(src io.ReaderAt, size int64) (*gofastcore.Document, err
 }
 
 // msgStorage extracts the message in the given storage of f, which is
-// attached to another, as a document of its own.
-func (e *Extractor) msgStorage(ctx context.Context, f *cfb.File, storage []string, opts *gofastcore.Options) (*gofastcore.Document, error) {
-	ctx, text := gofastcore.WithTextBudget(ctx, opts.Limits)
+// attached to another, as a document of its own. size is that of the
+// file f, whose storage it is.
+func (e *Extractor) msgStorage(ctx context.Context, f *cfb.File, size int64, storage []string, opts *gofastcore.Options) (*gofastcore.Document, error) {
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, opts.Limits, size)
 	defer text.Close()
 	ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 	defer dec.Close()
-	r := &reader{e: e, ctx: ctx, opts: opts, text: text, dec: dec}
+	r := &reader{e: e, ctx: ctx, opts: opts, size: size, text: text, dec: dec}
 	r.doc = gofastcore.New("msg")
 	r.doc.Source = gofastcore.Source{Format: "msg", Name: opts.Name, MIME: "application/vnd.ms-outlook"}
 	r.outlook(f, storage, 24)
@@ -905,7 +906,7 @@ func (r *reader) embedded(m *message, f *cfb.File, storage []string, name string
 	o := *r.opts
 	o.Child = func(ctx context.Context, _, _ string, _ io.ReaderAt, _ int64, co *gofastcore.Options) (*gofastcore.Document, error) {
 		co.Child = parent
-		return r.e.msgStorage(ctx, f, storage, co)
+		return r.e.msgStorage(ctx, f, r.size, storage, co)
 	}
 	if m.cut {
 		r.child(m, name, "application/vnd.ms-outlook", nil, listed, false)
