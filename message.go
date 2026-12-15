@@ -691,7 +691,7 @@ func (r *reader) eml(src io.ReaderAt, size int64) (*gofastcore.Document, error) 
 			defer putBuffer(raw)
 		}
 		if got, err := src.ReadAt(raw, 0); int64(got) < n {
-			return nil, fmt.Errorf("gofastemail: reading: %v: %w", err, gofastcore.ErrMalformed)
+			return nil, r.unread(err)
 		}
 	}
 	trimmed := bytes.TrimPrefix(raw, []byte("\xEF\xBB\xBF"))
@@ -1531,7 +1531,7 @@ func (r *reader) plainText(m *message, label string, o textbody.Options, data []
 		end := tmap.End(cmap.Source(cend(sp.end)))
 		m.locate(&m.part.Blocks[first+i], at+start, at+max(end, start))
 		if spanCheck != nil {
-			spanCheck(checked, cte, label, m.def, res, start, max(end, start), m.part.Blocks[first+i].Text)
+			spanCheck(checked, cte, label, m.def, res, o, start, max(end, start), m.part.Blocks[first+i].Text)
 		}
 	}
 }
@@ -1572,7 +1572,7 @@ func (r *reader) cleanBlocks(m *message, decoded, text string, n clean.Counts, o
 
 // spanCheck, set by tests, is called with each body block's place in its
 // part's body as written, to check it holds the block's text.
-var spanCheck func(raw []byte, cte, label, def string, res rfc822.CharsetResult, start, end int, text string)
+var spanCheck func(raw []byte, cte, label, def string, res rfc822.CharsetResult, o textbody.Options, start, end int, text string)
 
 // textChild extracts a text/plain part that is not an attachment and does
 // not give the message's blocks (an alternative) as an embedded document

@@ -124,7 +124,7 @@ func (r *reader) vobject(src io.ReaderAt, size int64, format string) (*gofastcor
 		defer putBuffer(raw)
 	}
 	if got, err := src.ReadAt(raw, 0); int64(got) < n {
-		return nil, fmt.Errorf("gofastemail: reading: %v: %w", err, gofastcore.ErrMalformed)
+		return nil, r.unread(err)
 	}
 	mime, what := "text/vcard", "contact list"
 	if format == "ics" {

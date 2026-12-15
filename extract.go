@@ -191,10 +191,14 @@ const lookVobj = 4096
 // winmail.dat, and a file that begins with a header field is a message.
 // An error wraps one of the gofastcore errors:
 //
-//   - ErrMalformed: the input is none of these.
+//   - ErrMalformed: the input is none of these, or cannot be read.
 //   - ErrUnsupported: a compound file that is not an Outlook message.
 //   - ErrLimitExceeded: the input is larger than Limits.MaxInputBytes.
 //   - ErrNoPartsSelected: Options.Parts selects no message.
+//
+// When Extract fails because r could not be read, errors.Is finds both
+// ErrMalformed and r's own error; when ctx is done, the error is the
+// context's.
 func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -222,9 +226,11 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	}
 	switch {
 	case bytes.HasPrefix(head[:n], cfbSignature):
-		return rd.msgFile(r, size)
+		in := &input{r: r}
+		doc, err := rd.msgFile(in, size)
+		return doc, in.explain(ctx, err)
 	case bytes.HasPrefix(head[:n], []byte("From ")):
-		return rd.mbox(r, size)
+		return rd.mbox(&input{r: r}, size)
 	case n >= 4 && binary.LittleEndian.Uint32(head[:]) == tnef.Signature:
 		return rd.tnefFile(r, size)
 	}

@@ -139,7 +139,7 @@ func (r *reader) tnefFile(src io.ReaderAt, size int64) (*gofastcore.Document, er
 	n := min(size, r.e.maxMessage())
 	data := make([]byte, n)
 	if got, err := src.ReadAt(data, 0); int64(got) < n {
-		return nil, fmt.Errorf("gofastemail: reading: %v: %w", err, gofastcore.ErrMalformed)
+		return nil, r.unread(err)
 	}
 	doc, err := r.e.tnefDocument(r.ctx, data, r.opts, true) // data was made for it
 	if err != nil {
