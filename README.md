@@ -164,8 +164,9 @@ it.
 |---|---|
 | `-format` | `json` (the default), `markdown` or `text` |
 | `-o file` | write to the file instead of standard output |
-| `-images` | sets `Options.Images`: `meta` (the default: a block for each picture, with its place, size and alternative text, which is its description), `data` (their bytes too) or `none` (no block for a picture; its alternative text is kept as a note); see image/\* under Bodies. It reaches the extractors of embedded documents too, so the pictures of a body or attachment handed to go-fast-html or go-fast-rtf follow it |
-| `-spans` | sets `Options.Spans`: report bold, italic and the like, and links, as spans. This library reads no formatting and its own blocks have no spans; the option reaches the bodies and attachments the command hands to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read), whose blocks then have them |
+| `-images` | sets `Options.Images`: `meta` (the default: a block for each picture, with its place, size and alternative text, which is its description), `data` (their bytes too, in JSON), `files` (saved to files, see below) or `none` (no block for a picture; its alternative text is kept as a note); see image/\* under Bodies. It reaches the extractors of embedded documents too, so the pictures of a body or attachment handed to go-fast-html or go-fast-rtf follow it |
+| `-images-dir DIR` | the folder pictures are saved to, which stands for `-images files` |
+| `-spans` | sets `Options.Spans`: report bold, italic and the like, and links, as spans. This library reads no formatting and its own blocks have no spans; the option reaches the bodies and attachments the command hands to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read), whose blocks then have them. On for Markdown, see below |
 | `-parts n`, `-parts a-b` | read only these messages, by number (a mailbox's messages count from 1) |
 | `-charset` | sets `Extractor.Charset`: the character set of text that declares none and is not UTF-8, used instead of the one recognised from its bytes; also for an HTML, text or CSV attachment whose set go-fast-html cannot determine |
 | `-password` | sets `Options.Password`, which reaches every extractor the command runs, those of embedded documents included; none of the formats the command reads (this library, go-fast-html, go-fast-rtf) uses it today |
@@ -187,6 +188,18 @@ Markdown and text only; JSON always has everything.
 | `-loc-markers` | in Markdown and text, put a line before each block that has a place giving its part and its place as the JSON's `loc` gives them (`<!-- loc body 1 offset=1234 length=310 -->` in Markdown, `[loc ...]` in text) |
 | `-exclude-display[=reasons]` | in Markdown and text, leave out what the file declares not displayed: all of it (alone, `=true` or `=all`), or only the reasons named (`=hidden`, `=no_ink`, `=hidden,no_ink`); `=false` or `=` turns it off, and any other value is an error |
 | `-children` (default true) | in Markdown and text, include embedded documents (attachments, members), each after a line naming it; -children=false leaves them out; `-children=separate` writes each embedded document, in every format, as a document of its own after its parent, its `source.origin` saying where it stands (in JSON, one line per document) |
+| `-emphasis` (default true) | in Markdown, write bold, italic, struck out, code, superscript and subscript text as such and escape the characters of the text that would be read as markup within a line; `-emphasis=false` leaves both out and keeps the links |
+
+`-spans` reports bold, italic and the like, and links, as spans; it is on for
+Markdown, which writes them, unless `-spans=false` is given. `-images files`
+saves the pictures a file holds to files, which Markdown and JSON (`src`)
+link to: in the folder `-images-dir` names, which stands for `-images files`,
+or beside the output, `report.images` for `-o report.md`. A picture has one
+file, named after its bytes, and nothing in the folder is ever replaced
+(go-fast-core's README, Images). The HTML body of a message links to the file
+of a picture attached to the message (`cid:`). A picture with no file and no
+address of the web is the comment `<!-- image -->` in Markdown, with its
+alternative text on the next line. In a link it is the link with that text.
 
 This library itself produces no running headers, stored part or display
 reason, and of the stored kinds `outside_parts` alone; the other flags
@@ -342,6 +355,8 @@ Outlook message's date is a property stored in UTC.
   the document gave that ID to other bytes (in a mailbox), `sha256-` and
   24 hex digits of the bytes' SHA-256. Then the pixel size read
   from the header of a PNG, JPEG or GIF, and with `ImagesData` the bytes.
+  They are the bytes of the file: a JPEG in four inks (CMYK) or with an
+  EXIF orientation is given as it is stored.
   Each is an embedded document as well.
 
   With `ImagesNone` there are no `image` blocks, and a picture's
