@@ -353,7 +353,10 @@ Outlook message's date is a property stored in UTC.
   child has the same ID (as in MHTML; one longer than 2,048 bytes is
   `sha256:` and a hash of it, as there); without a Content-ID, or where
   the document gave that ID to other bytes (in a mailbox), `sha256-` and
-  24 hex digits of the bytes' SHA-256. Then the pixel size read
+  24 hex digits of the bytes' SHA-256. The picture in the HTML child has
+  that ID then too: an address is that of a picture of the message
+  itself, else of the message it is embedded in, or of an earlier one of
+  the mailbox. Then the pixel size read
   from the header of a PNG, JPEG or GIF, and with `ImagesData` the bytes,
   at the first block that shows the picture: those attached, but for
   two kinds of picture (next). Each is an embedded document as well.

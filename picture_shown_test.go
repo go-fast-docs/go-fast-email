@@ -296,6 +296,117 @@ func TestPictureInBody(t *testing.T) {
 	}
 }
 
+// shownIn reads the files with an HTML reader that gives the pictures their
+// addresses as IDs, as go-fast-html does.
+func shownIn(ctx context.Context, name, mime string, r io.ReaderAt, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {
+	if strings.HasPrefix(mime, "message/") || mime == "application/mbox" {
+		return gofastemail.Extract(ctx, r, size, opts)
+	}
+	b, _ := io.ReadAll(io.NewSectionReader(r, 0, size))
+	html := gofastcore.New("html")
+	html.Source.Format = "html"
+	p := gofastcore.Part{Kind: gofastcore.PartBody, Number: 1, Blocks: []gofastcore.Block{}}
+	for _, s := range strings.Split(string(b), `src="`)[1:] {
+		id, _, _ := strings.Cut(s, `"`)
+		p.Blocks = append(p.Blocks, gofastcore.Block{Kind: gofastcore.KindImage, Image: &gofastcore.Image{ID: id}})
+	}
+	html.Parts = append(html.Parts, p)
+	return html, nil
+}
+
+// bodyIDs returns the IDs of the pictures that the HTML bodies of a document
+// show, its embedded messages' included, in order.
+func bodyIDs(doc *gofastcore.Document) (ids []string) {
+	for _, c := range doc.Children {
+		if c.Source.Format == "html" {
+			for _, img := range images(c) {
+				ids = append(ids, img.ID)
+			}
+		}
+		ids = append(ids, bodyIDs(c)...)
+	}
+	return ids
+}
+
+// related is a message with an HTML body that shows src, and more parts.
+func related(boundary, src string, parts ...string) string {
+	s := "From: a@example.com\nSubject: s\nContent-Type: multipart/related; boundary=" + boundary + "\n\n--" + boundary + "\nContent-Type: text/html\n\n"
+	s += `<img src="` + src + `">` + "\n"
+	for _, p := range parts {
+		s += "--" + boundary + "\n" + p + "\n"
+	}
+	return s + "--" + boundary + "--\n"
+}
+
+func attached(cid string, data []byte) string {
+	return "Content-Type: image/jpeg\nContent-ID: <" + cid + ">\nContent-Transfer-Encoding: base64\n\n" + wrapped(data)
+}
+
+// TestPictureInEmbeddedMail: the HTML of an embedded message that shows a
+// picture of the message around it names it by the ID it has there, unless
+// the embedded one attaches a picture of that address itself.
+func TestPictureInEmbeddedMail(t *testing.T) {
+	const mail = "Content-Type: message/rfc822\n\n"
+	turned, other, plain := corners(t, 64, 32, 6), corners(t, 64, 32, 3), corners(t, 64, 32, 0)
+	for name, c := range map[string]struct {
+		file string
+		want []string
+	}{
+		"the outer one's":        {related("o", "cid:p@x", attached("p@x", turned), mail+related("i", "cid:p%40x")), []string{"cid:p@x-r90", "cid:p@x-r90"}},
+		"two deep":               {related("o", "cid:p@x", attached("p@x", turned), mail+related("i", "cid:q@x", mail+related("j", "cid:p@x"))), []string{"cid:p@x-r90", "cid:q@x", "cid:p@x-r90"}},
+		"its own, turned":        {related("o", "cid:p@x", attached("p@x", turned), mail+related("i", "cid:p@x", attached("p@x", other))), []string{"cid:p@x-r90", "cid:p@x-r180"}},
+		"its own, as stored":     {related("o", "cid:p@x", attached("p@x", turned), mail+related("i", "cid:p%40x", attached("p@x", plain))), []string{"cid:p@x-r90", "cid:p@x"}},
+		"that of the middle one": {related("o", "cid:p@x", attached("p@x", turned), mail+related("i", "cid:p@x", attached("p@x", plain), mail+related("j", "cid:p@x"))), []string{"cid:p@x-r90", "cid:p@x", "cid:p@x"}},
+		"a name like a turned one's": {related("o", "cid:p@x-r90", attached("p@x-r90", plain), mail+related("i", "cid:p@x", attached("p@x", turned))),
+			[]string{"cid:p@x-r90-r0", "cid:p@x-r90"}},
+	} {
+		for _, mode := range []gofastcore.ImageMode{gofastcore.ImagesMeta, gofastcore.ImagesData} {
+			equal(t, name, bodyIDs(extract(t, c.file, &gofastcore.Options{Images: mode, Child: shownIn})), c.want)
+		}
+	}
+}
+
+// TestPictureOfItsOwnMail: where messages of a mailbox give one Content-ID
+// to different pictures, the HTML of each shows its own. A message that
+// attaches none of that address shows the one that an earlier message has.
+func TestPictureOfItsOwnMail(t *testing.T) {
+	turned, other, plain := corners(t, 64, 32, 6), corners(t, 64, 32, 3), corners(t, 64, 32, 0)
+	grey := corners(t, 32, 64, 0)
+	mbox := func(mails ...string) string {
+		s := ""
+		for _, m := range mails {
+			s += "From a@b Mon Jan  1 00:00:00 2024\n" + m + "\n"
+		}
+		return s
+	}
+	for name, file := range map[string]string{
+		"all turned":   mbox(related("o", "cid:p@x", attached("p@x", turned)), related("o", "cid:p%40x", attached("p@x", other)), related("o", "cid:p@x", attached("p@x", turned))),
+		"one turned":   mbox(related("o", "cid:p@x", attached("p@x", plain)), related("o", "cid:p@x", attached("p@x", turned)), related("o", "cid:p@x", attached("p@x", plain))),
+		"none turned":  mbox(related("o", "cid:p@x", attached("p@x", plain)), related("o", "cid:p@x", attached("p@x", grey))),
+		"two of one":   mbox(related("o", "cid:p@x", attached("p@x", plain)), related("o", "cid:p@x", attached("p@x", grey), attached("p@x", turned)), related("o", "cid:p@x", attached("p@x", plain), attached("p@x", grey))),
+		"from earlier": mbox(related("o", "cid:p@x", attached("p@x", turned)), related("o", "cid:q@x", attached("q@x", other)), related("o", "cid:p@x")),
+	} {
+		for _, mode := range []gofastcore.ImageMode{gofastcore.ImagesMeta, gofastcore.ImagesData} {
+			doc := extract(t, file, &gofastcore.Options{Images: mode, Child: shownIn})
+			var want []string
+			for _, p := range doc.Parts {
+				own := images(&gofastcore.Document{Parts: []gofastcore.Part{p}})
+				if len(own) == 0 { // the last of "from earlier"
+					own = images(doc)
+				}
+				want = append(want, own[0].ID)
+			}
+			equal(t, name, bodyIDs(doc), want)
+		}
+	}
+	// The mailbox attached to a message, and a message in one of it.
+	inner := mbox(related("o", "cid:p@x", attached("p@x", plain)), related("o", "cid:p@x", attached("p@x", turned), "Content-Type: message/rfc822\n\n"+related("i", "cid:p@x")))
+	ids := bodyIDs(extract(t, inner, &gofastcore.Options{Child: shownIn}))
+	if len(ids) != 3 || ids[0] != "cid:p@x" || !strings.HasSuffix(ids[1], "-r90") || ids[2] != ids[1] {
+		t.Errorf("%q", ids)
+	}
+}
+
 // TestPictureAsStored: a picture that cannot be made as it is shown is
 // given as the message holds it, with the ID and the size of that, and the
 // part says so.

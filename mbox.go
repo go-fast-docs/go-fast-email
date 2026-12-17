@@ -133,7 +133,10 @@ func (r *reader) mboxMessage(src io.ReaderAt, s span, number int) gofastcore.Par
 	if s.long > 0 {
 		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("the mailbox \"From \" line of this message (%d bytes) is cut to its first %d bytes in the headers note", s.long, maxEnvelope))
 	}
+	r.number = number
+	shown, child := len(r.shown), len(r.doc.Children)
 	r.message(m, raw, number, s.envelope)
+	r.mail(shown, child)
 	return m.part
 }
 

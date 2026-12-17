@@ -75,11 +75,16 @@ type reader struct {
 	// the hash of their bytes: equal IDs mean equal bytes in a document
 	// (core's README), and in a mailbox two messages may give one
 	// Content-ID to different pictures.
-	cids map[string][sha256.Size]byte
-	// marks keeps which pictures are shown otherwise than they are stored,
-	// and shown those that have another ID for it.
-	marks picture.Marks
-	shown []attachedPicture
+	cids map[string]cidPicture
+	// marks keeps which pictures are shown otherwise than they are stored.
+	// shown are the pictures whose ID is not the address that the HTML of
+	// their message has for them, in order, and mails the messages with
+	// such pictures. number is that of the message of a mailbox being read,
+	// 0 elsewhere.
+	marks  picture.Marks
+	shown  []attachedPicture
+	mails  []mailPictures
+	number int
 	// owned says the TNEF stream this reader reads (tnefDocument) is a
 	// buffer of its own that nothing writes into again, so that the
 	// attachments it holds are handed over as owned bytes (see child).
@@ -1340,17 +1345,19 @@ func (r *reader) image(m *message, mediatype, name, descRaw, cid string, cidN cl
 		sum := sha256.Sum256(data)
 		img.ID = "sha256-" + hex.EncodeToString(sum[:12])
 		if ref := imageRef(cid); ref != "" {
-			if prior, ok := r.cids[ref]; !ok || prior == sum {
+			prior, ok := r.cids[ref]
+			if !ok || prior.sum == sum {
 				if r.cids == nil {
-					r.cids = map[string][sha256.Size]byte{}
+					r.cids = map[string]cidPicture{}
 				}
-				r.cids[ref] = sum
+				r.cids[ref] = cidPicture{sum, r.number}
 				img.ID = ref
 				if strings.HasPrefix(ref, "cid:") { // not a hash of it
 					m.cleaned.Add(cidN)
 				}
 			}
 		}
+		stored := img.ID
 		var format string
 		var turn picture.Turn
 		format, img.Width, img.Height, turn = storedPicture(mediatype, data)
@@ -1359,9 +1366,11 @@ func (r *reader) image(m *message, mediatype, name, descRaw, cid string, cidN cl
 			// is reused once the message is read.
 			img.Data = bytes.Clone(data)
 		}
-		ref := img.ID
-		if r.marks.Place(img, format, picture.Cut{}, turn); img.ID != ref {
-			r.shown = append(r.shown, attachedPicture{ref, img})
+		r.marks.Place(img, format, picture.Cut{}, turn)
+		// Of two pictures with one Content-ID in one message, its HTML
+		// shows the first.
+		if ref := imageRef(cid); ref != "" && img.ID != ref && (stored == ref || r.cids[ref].in != r.number) {
+			r.shown = append(r.shown, attachedPicture{ref, stored, img})
 		}
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: text, Image: img}
