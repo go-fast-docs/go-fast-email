@@ -486,7 +486,7 @@ func (r *reader) msgFile(src io.ReaderAt, size int64) (*gofastcore.Document, err
 	if err := r.ctx.Err(); err != nil {
 		return nil, err
 	}
-	return r.finish(), nil
+	return r.finish()
 }
 
 // msgStorage extracts the message in the given storage of f, which is
@@ -504,7 +504,7 @@ func (e *Extractor) msgStorage(ctx context.Context, f *cfb.File, size int64, sto
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return r.finish(), nil
+	return r.finish()
 }
 
 // storages returns the names of the storages in prefix that begin with

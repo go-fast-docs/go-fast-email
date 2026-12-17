@@ -91,7 +91,7 @@ func (r *reader) mbox(src *input, size int64) (*gofastcore.Document, error) {
 	if len(r.doc.Parts) == 0 {
 		return nil, fmt.Errorf("gofastemail: the mailbox has %d messages: %w", number, gofastcore.ErrNoPartsSelected)
 	}
-	return r.finish(), nil
+	return r.finish()
 }
 
 // mboxMessage reads one message of a mailbox into a part.

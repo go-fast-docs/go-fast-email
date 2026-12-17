@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,5 +70,41 @@ func TestPicturesAndFormatting(t *testing.T) {
 	}
 	if out, errs, code := command("-format", "markdown", "-images-dir", filepath.Join(dir, "lost")); code != 1 || out != "" || !strings.Contains(errs, "a picture cannot be saved") {
 		t.Errorf("status %d, %q, %s", code, out, errs)
+	}
+}
+
+// A photograph attached to a message, which its EXIF data says to turn: the
+// HTML body and the message both link to the one file, which is turned.
+func TestPictureTurned(t *testing.T) {
+	dir := t.TempDir()
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 40, 20)), nil); err != nil {
+		t.Fatal(err)
+	}
+	photo := b.String()[:2] + "\xFF\xE1\x00\x22Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00" + b.String()[2:]
+	path := filepath.Join(dir, "m.eml")
+	if err := os.WriteFile(path, []byte("From: a@example.org\nSubject: s\nMIME-Version: 1.0\nContent-Type: multipart/related; boundary=b\n\n"+
+		"--b\nContent-Type: text/html; charset=utf-8\n\n<img src=\"cid:p%40x\" alt=\"une photo\" width=10>\n"+
+		"--b\nContent-Type: image/jpeg\nContent-ID: <p@x>\nContent-Transfer-Encoding: base64\n\n"+base64.StdEncoding.EncodeToString([]byte(photo))+"\n--b--\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"-format", "markdown", "-images-dir", filepath.Join(dir, "p"), path}, &out, &errs); code != 0 {
+		t.Fatal(errs.String())
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "p"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("%d files, %v", len(files), err)
+	}
+	f, err := os.Open(filepath.Join(dir, "p", files[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if cfg, err := jpeg.DecodeConfig(f); err != nil || cfg.Width != 20 || cfg.Height != 40 {
+		t.Errorf("%d by %d, %v", cfg.Width, cfg.Height, err)
+	}
+	if strings.Count(out.String(), "/"+files[0].Name()+")") != 2 {
+		t.Errorf("%s", out.String())
 	}
 }

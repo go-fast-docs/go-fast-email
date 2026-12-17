@@ -6,10 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"image"
-	"image/gif"
-	"image/jpeg"
-	"image/png"
 	"io"
 	"net/url"
 	"slices"
@@ -18,6 +14,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	coreclean "github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
 	"github.com/go-fast-docs/go-fast-email/internal/textbody"
@@ -79,6 +76,10 @@ type reader struct {
 	// (core's README), and in a mailbox two messages may give one
 	// Content-ID to different pictures.
 	cids map[string][sha256.Size]byte
+	// marks keeps which pictures are shown otherwise than they are stored,
+	// and shown those that have another ID for it.
+	marks picture.Marks
+	shown []attachedPicture
 	// owned says the TNEF stream this reader reads (tnefDocument) is a
 	// buffer of its own that nothing writes into again, so that the
 	// attachments it holds are handed over as owned bytes (see child).
@@ -727,12 +728,15 @@ func (r *reader) eml(src io.ReaderAt, size int64) (*gofastcore.Document, error) 
 		return nil, err
 	}
 	r.doc.Parts = append(r.doc.Parts, m.part)
-	return r.finish(), nil
+	return r.finish()
 }
 
 // finish sets what is set once the parts are read.
-func (r *reader) finish() *gofastcore.Document {
-	return r.doc
+func (r *reader) finish() (*gofastcore.Document, error) {
+	if err := r.pictures(); err != nil {
+		return nil, err
+	}
+	return r.doc, nil
 }
 
 // lookLimit is how far into a file looksLikeMessage looks for a header
@@ -1347,11 +1351,17 @@ func (r *reader) image(m *message, mediatype, name, descRaw, cid string, cidN cl
 				}
 			}
 		}
-		img.Width, img.Height = imageSize(mediatype, data)
+		var format string
+		var turn picture.Turn
+		format, img.Width, img.Height, turn = storedPicture(mediatype, data)
 		if r.opts.Images == gofastcore.ImagesData {
 			// A copy: data may be the bytes of the message, whose buffer
 			// is reused once the message is read.
 			img.Data = bytes.Clone(data)
+		}
+		ref := img.ID
+		if r.marks.Place(img, format, picture.Cut{}, turn); img.ID != ref {
+			r.shown = append(r.shown, attachedPicture{ref, img})
 		}
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: text, Image: img}
@@ -1380,27 +1390,6 @@ func imageRef(cid string) string {
 		ref = "sha256:" + hex.EncodeToString(sum[:16])
 	}
 	return ref
-}
-
-// imageSize returns the pixel size of a PNG, JPEG or GIF image from its
-// header, or zeros.
-func imageSize(mediatype string, data []byte) (int, int) {
-	var decode func(io.Reader) (image.Config, error)
-	switch mediatype {
-	case "image/png":
-		decode = png.DecodeConfig
-	case "image/jpeg", "image/jpg", "image/pjpeg":
-		decode = jpeg.DecodeConfig
-	case "image/gif":
-		decode = gif.DecodeConfig
-	default:
-		return 0, 0
-	}
-	c, err := decode(bytes.NewReader(data))
-	if err != nil || c.Width < 0 || c.Height < 0 {
-		return 0, 0
-	}
-	return c.Width, c.Height
 }
 
 // leaf handles a part that is not multipart. data is nil when its content

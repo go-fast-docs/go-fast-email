@@ -79,7 +79,7 @@ func (e *Extractor) reportDocument(ctx context.Context, mediatype string, data [
 		return nil, err
 	}
 	r.doc.Parts = append(r.doc.Parts, m.part)
-	return r.doc, nil
+	return r.finish()
 }
 
 // deliveryStatus reads the groups of fields of a delivery status report

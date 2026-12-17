@@ -154,7 +154,7 @@ func (r *reader) vobject(src io.ReaderAt, size int64, format string) (*gofastcor
 	}
 	v.finish(p.Problems, what)
 	r.doc.Parts = append(r.doc.Parts, m.part)
-	return r.finish(), nil
+	return r.finish()
 }
 
 // outside reports whether no item is open: the stack is empty or its top

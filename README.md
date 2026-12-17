@@ -199,7 +199,7 @@ file, named after its bytes, and nothing in the folder is ever replaced
 (go-fast-core's README, Images). The HTML body of a message links to the file
 of a picture attached to the message (`cid:`). A picture with no file and no
 address of the web is the comment `<!-- image -->` in Markdown, with its
-alternative text on the next line. In a link it is the link with that text.
+alternative text on the next line, as a link where the picture stands in one.
 
 This library itself produces no running headers, stored part or display
 reason, and of the stored kinds `outside_parts` alone; the other flags
@@ -354,10 +354,24 @@ Outlook message's date is a property stored in UTC.
   `sha256:` and a hash of it, as there); without a Content-ID, or where
   the document gave that ID to other bytes (in a mailbox), `sha256-` and
   24 hex digits of the bytes' SHA-256. Then the pixel size read
-  from the header of a PNG, JPEG or GIF, and with `ImagesData` the bytes.
-  They are the bytes of the file: a JPEG in four inks (CMYK) or with an
-  EXIF orientation is given as it is stored.
-  Each is an embedded document as well.
+  from the header of a PNG, JPEG or GIF, and with `ImagesData` the bytes,
+  at the first block that shows the picture: those attached, but for
+  two kinds of picture (next). Each is an embedded document as well.
+
+  A picture is given as a browser shows it, and go-fast-html gives one in
+  an HTML body alike (go-fast-core's README, Images). A JPEG or PNG whose
+  EXIF data states how it is to be turned, as cameras write it, is given turned or
+  mirrored so: `Image.ID` has the position after it (`cid:p@x-r90`) and
+  `Width` and `Height` are those of the picture as it is shown, with
+  `ImagesMeta` too. The picture that go-fast-html gives in the HTML child
+  has that ID as well, and the size the page gives it; `image-orientation`
+  in the HTML is not followed for an attached picture. A JPEG of four
+  inks (CMYK) is given as an RGB JPEG, with the same ID. A JPEG is written
+  at quality 92, and what is written no longer states an orientation. One
+  that cannot be decoded, or that a limit leaves no room for, is given as
+  it is attached, with `image.as_stored`. Pictures are made several at a
+  time, with `Options.Workers` as many at most (all the CPUs by default),
+  and the document is the same with any number.
 
   With `ImagesNone` there are no `image` blocks, and a picture's
   description is kept, as go-fast-core has it for an image's alternative
@@ -695,6 +709,7 @@ severity is the highest of theirs.
 | `text.c1_read_as_windows_1252` | Code points from U+0080 to U+009F were read as the windows-1252 characters of their values, and those of the five values windows-1252 leaves undefined were replaced by U+FFFD (Character sets, above; warning: the text is one of two ways the input can be read). Counted in the same texts as the row above, and the message names what was read in the same way, in go-fast-core's words (`C1ReadAsWindows1252Message`): "3 characters in the range U+0080 to U+009F in the message were read as the windows-1252 characters they stand for (U+0080, for example, as the euro sign); 1 more with no windows-1252 character was replaced by U+FFFD" |
 | `input.repaired` | A header section ended by a line that is not a header; a `Date` header that is not a date that can be read, kept as written in `Metadata.Extra["date"]` (info; a single message); lines of a delivery status report that are not header fields, read as text (info); a multipart body without closing boundary or without any boundary; base64 with characters outside its alphabet; a part whose transfer encoding is not base64, quoted-printable, 7bit, 8bit or binary, read as it is (severity warning: its text may be wrong); an unreadable compressed RTF body; a compressed RTF body cut short, read as far as it goes (the stream has fewer bytes than the compressed size its header states, or gives fewer bytes of RTF than the raw size it states; the message gives both counts; severity warning); a damaged TNEF stream (cut short, a wrong checksum, an unreadable property list); an Outlook compound file whose short streams cannot be read (the properties in them are missing; severity error); an Outlook property stream the compound file cannot give in full, as one that states more bytes than the file has or whose sectors lie past the file's end (what cannot be read is missing; severity error; the streams named by their paths, once per part); in a calendar or contact list, an unmatched `END`, a missing `END`, lines that are not content lines (see Content lines) |
 | `input.external_reference` | An Outlook attachment by reference names a file outside the message; a `message/external-body` part names content elsewhere (its URL or file is in the message; nothing is fetched); a calendar's `ATTACH` or a card's `PHOTO` or `LOGO` is given by a URI. Worded by go-fast-core's `ExternalReferenceMessage`, as in every go-fast library (each format has one of the three kinds): `1 reference to a file or address outside the document (an attachment's path: "C:\\a.doc"); nothing was fetched`, or `2 references to files or addresses outside the document (attachments' paths: "C:\\a.doc"; "C:\\b.doc"); nothing was fetched`. The number is of places, as core's README counts them: each attachment, part or property that refers outside counts, the same path or address given twice counting twice; the first eight distinct values are named, followed by "and others" when there are more. The count has no bound |
+| `image.as_stored` (warning) | With `ImagesData`, a JPEG or PNG that a browser shows turned or mirrored, or a JPEG of four inks, is given as it is attached, as it is damaged, or a limit leaves no room for it |
 | `input.unread_content` | An Outlook calendar item (an appointment or a meeting request, response or cancellation), task, contact or contact list, in an Outlook message or a TNEF stream, whose details are in named properties, which are not read: its time and place, its dates and status, its addresses and numbers, its members. One warning for the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library: "1 calendar item's time and place". The item is known by its message class (`IPM.Appointment`, `IPM.Schedule.Meeting.*`, `IPM.Task`, `IPM.TaskRequest.*`, `IPM.Contact`, `IPM.DistList`, and a recurring meeting's exception, `IPM.OLE.CLASS.{00061055-0000-0000-C000-000000000046}`); a message of another class, or one with no named properties, says nothing |
 | `limit.exceeded` (error) | Any limit below, and the fixed bounds after it |
 | `part.no_text` (info) | A message, calendar, contact list or delivery status report with no text at all: nothing is missing from the output |
