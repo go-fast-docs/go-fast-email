@@ -26,7 +26,9 @@
 // headers a mail program shows; in a mailbox every other header is a note.
 // For a single message the headers are in Metadata.Extra. The text/plain
 // body (or an Outlook message's PR_BODY) becomes paragraphs, quotes and the
-// signature; pictures shown in the message are image blocks, unless
+// signature; pictures shown in the message are image blocks (with
+// ImagesData, the data of one shown more than once is at the first block
+// that shows it; the others have its Image.ID alone), unless
 // Options.Images is gofastcore.ImagesNone: then a picture's description
 // (its Content-Description, the image block's text) is kept as a note of
 // type attribute where the image block would stand, with

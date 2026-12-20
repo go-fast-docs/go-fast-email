@@ -254,7 +254,7 @@ func TestImagesAndSpansFlags(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	if code := run(context.Background(), []string{"-images", "some", path}, &out, &errs); code != 2 ||
-		!strings.Contains(errs.String(), `unknown value "some" for -images: none, meta or data`) {
+		!strings.Contains(errs.String(), `unknown value "some" for -images: none, meta, data or files`) {
 		t.Errorf("-images some: exit %d: %s", code, errs.String())
 	}
 }
@@ -678,8 +678,10 @@ func TestSharedFlagHelp(t *testing.T) {
 	for _, want := range []string{
 		"-format string what to print: json, markdown or text (default \"json\")",
 		"-o string write to this file instead of standard output",
-		"-images string pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no block for a picture; its alternative text is kept as a note); also for the bodies and attachments handed to go-fast-html and go-fast-rtf (default \"meta\")",
-		"-spans report bold, italic and the like, and links, as spans, in the bodies and attachments",
+		"-images string pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too, in JSON), files (saved to files, which Markdown and JSON link to) or none (no block for a picture; its alternative text is kept as a note); also for the bodies and attachments handed to go-fast-html and go-fast-rtf (default \"meta\")",
+		"-images-dir string the folder pictures are saved to, which stands for -images files; without it, one beside the output: report.images for -o report.md. A picture has one file, named after its content, and no file there is ever replaced",
+		"-spans report bold, italic and the like, and links, as spans; they are in the bodies and attachments handed to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read); the blocks this library makes itself have none (in Markdown, which writes them, on unless -spans=false is given)",
+		"-emphasis in Markdown, write what is bold, italic, struck out, code, superscript or subscript as such, and escape the characters of the text that would be read as markup within a line; -emphasis=false leaves both out and keeps the links (default true)",
 		"-password string password of encrypted files embedded in a file (no format this command reads uses one)",
 		"-max-decoded-bytes int bytes of the parts decoded or read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)",
 		"-max-text-bytes int bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit)",

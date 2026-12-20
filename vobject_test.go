@@ -251,9 +251,10 @@ func TestContactPhoto(t *testing.T) {
 	if len(bs) != 3 || bs[1].Kind != gofastcore.KindImage || bs[2].Kind != gofastcore.KindImage {
 		t.Fatalf("blocks %q", dump(src, &doc.Parts[0]))
 	}
-	for _, b := range bs[1:] {
+	for i, b := range bs[1:] {
 		img := b.Image
-		if img.MIME != "image/png" || img.Width != 3 || img.Height != 2 || !bytes.Equal(img.Data, buf.Bytes()) || img.ID == "" {
+		// One picture: its data is with the first block that shows it.
+		if img.MIME != "image/png" || img.Width != 3 || img.Height != 2 || bytes.Equal(img.Data, buf.Bytes()) != (i == 0) || img.ID == "" || img.ID != bs[1].Image.ID {
 			t.Errorf("image %+v", img)
 		}
 	}

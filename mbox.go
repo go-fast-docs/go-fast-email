@@ -91,7 +91,7 @@ func (r *reader) mbox(src *input, size int64) (*gofastcore.Document, error) {
 	if len(r.doc.Parts) == 0 {
 		return nil, fmt.Errorf("gofastemail: the mailbox has %d messages: %w", number, gofastcore.ErrNoPartsSelected)
 	}
-	return r.finish(), nil
+	return r.finish()
 }
 
 // mboxMessage reads one message of a mailbox into a part.
@@ -133,7 +133,10 @@ func (r *reader) mboxMessage(src io.ReaderAt, s span, number int) gofastcore.Par
 	if s.long > 0 {
 		m.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("the mailbox \"From \" line of this message (%d bytes) is cut to its first %d bytes in the headers note", s.long, maxEnvelope))
 	}
+	r.number = number
+	shown, child := len(r.shown), len(r.doc.Children)
 	r.message(m, raw, number, s.envelope)
+	r.mail(shown, child)
 	return m.part
 }
 

@@ -127,7 +127,7 @@ func (e *Extractor) tnefDocument(ctx context.Context, data []byte, opts *gofastc
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return r.finish(), nil
+	return r.finish()
 }
 
 // tnefFile reads a file that is a TNEF stream (a winmail.dat saved on its
