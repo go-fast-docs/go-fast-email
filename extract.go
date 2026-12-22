@@ -64,8 +64,9 @@ const (
 //	                      the windows-1252 characters of their values, or
 //	                      replaced by U+FFFD where it has none; the
 //	                      message gives both counts
-//	input.repaired        a header section ended by a line that is not a
-//	                      header, lines of a delivery status report that
+//	input.repaired        blank lines or text before the header of the
+//	                      message, a header section ended by a line that
+//	                      is not a header, lines of a delivery status report that
 //	                      are not header fields (read as text), a
 //	                      multipart body with no closing
 //	                      boundary or no boundary at all, base64 with
@@ -230,7 +231,7 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 		doc, err := rd.msgFile(in, size)
 		return doc, in.explain(ctx, err)
 	case bytes.HasPrefix(head[:n], []byte("From ")):
-		return rd.mbox(&input{r: r}, size)
+		return rd.mbox(&input{r: r}, size, 0)
 	case n >= 4 && binary.LittleEndian.Uint32(head[:]) == tnef.Signature:
 		return rd.tnefFile(r, size)
 	}

@@ -50,7 +50,10 @@ type span struct {
 // (mboxrd). A mailbox in the older mboxo form, which quotes only "From ",
 // reads the same way except for lines that began ">From " in the
 // original, which lose their ">".
-func (r *reader) mbox(src *input, size int64) (*gofastcore.Document, error) {
+//
+// The first message's "From " line is at start: 0, but in a file with
+// something before it (messageStart).
+func (r *reader) mbox(src *input, size, start int64) (*gofastcore.Document, error) {
 	r.doc = gofastcore.New("mbox")
 	r.doc.Source = gofastcore.Source{Format: "mbox", Name: r.opts.Name, MIME: "application/mbox", Size: size}
 	maxParts := int(min(gofastcore.ResolveLimit(int64(r.opts.Limits.MaxParts), DefaultMaxParts), 1<<40))
@@ -76,7 +79,7 @@ func (r *reader) mbox(src *input, size int64) (*gofastcore.Document, error) {
 		r.doc.Parts = append(r.doc.Parts, r.mboxMessage(src, s, number))
 		return true
 	}
-	err := scanMbox(src, size, r.e.maxHeader(), emit)
+	err := scanMbox(src, size, start, r.e.maxHeader(), emit)
 	if err == nil {
 		// A read that failed in a message whose length its header gives,
 		// which the scan passes over.
@@ -169,18 +172,18 @@ func unquote(b []byte) ([]byte, []int) {
 	return out, shifts
 }
 
-// scanMbox finds the messages of a mailbox and calls emit with each, in
+// scanMbox finds the messages of a mailbox, from start on, and calls emit with each, in
 // order, until it returns false. It reads the file a line at a time, and
 // holds no more than a buffer and one header section.
-func scanMbox(src io.ReaderAt, size int64, maxHeader int, emit func(span) bool) error {
+func scanMbox(src io.ReaderAt, size, start int64, maxHeader int, emit func(span) bool) error {
 	// One reader for the whole scan, with a buffer the size of the file
 	// rounded up to a power of two, from 4 KiB to 64 KiB, and reused from
 	// one file to the next: a file of one message of a few KB (an .eml
 	// saved with its "From " line) does not take 64 KiB, nor a mailbox a
 	// new buffer after every counted message.
 	const bufSize = 64 << 10
-	var off int64
-	br := getReader(io.NewSectionReader(src, 0, size), min(size, bufSize))
+	off := start
+	br := getReader(io.NewSectionReader(src, start, size-start), min(size-start, bufSize))
 	defer putReader(br)
 	newReader := func(at int64) *bufio.Reader {
 		br.Reset(io.NewSectionReader(src, at, size-at))
