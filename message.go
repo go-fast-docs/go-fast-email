@@ -89,6 +89,9 @@ type reader struct {
 	// buffer of its own that nothing writes into again, so that the
 	// attachments it holds are handed over as owned bytes (see child).
 	owned bool
+	// lead is the text before the first message of a file, until that
+	// message is read (leadText).
+	lead lead
 }
 
 // message is the state of one message while it is read.
@@ -719,8 +722,24 @@ func (r *reader) eml(src io.ReaderAt, size int64) (*gofastcore.Document, error) 
 		// find a field this reading did not reach.
 		looks = looksLikeMessage(raw)
 	}
-	if !looks {
-		return nil, fmt.Errorf("gofastemail: not an email message: %w", gofastcore.ErrMalformed)
+	if !looks || s.First() > 0 || bytes.HasPrefix(raw, []byte(">From:")) {
+		at, first := messageStart(raw), s.First()
+		switch {
+		case at >= 0:
+		case looks:
+			at = first // after indented lines, which ParseHeader passes over
+		default:
+			return nil, fmt.Errorf("gofastemail: not an email message: %w", gofastcore.ErrMalformed)
+		}
+		r.lead = lead{raw: raw[:at], at: bom}
+		if at > 0 && raw[at-1] == '>' {
+			r.lead.raw = raw[:at-1] // the ">" of a ">From" is no text
+		}
+		if bytes.HasPrefix(raw[at:], []byte("From ")) {
+			return r.mbox(&input{r: src}, size, bom+int64(at))
+		}
+		raw, bom = raw[at:], bom+int64(at)
+		h, bodyAt, prob = s.ParseHeader(raw, r.e.maxHeader())
 	}
 	r.doc = gofastcore.New("eml")
 	r.doc.Source = gofastcore.Source{Format: "eml", Name: r.opts.Name, MIME: "message/rfc822", Size: size}
@@ -770,6 +789,7 @@ func (r *reader) message(m *message, raw []byte, number int, envelope string) {
 // readMessage reads one message, whose header has been read, into m.part.
 func (r *reader) readMessage(m *message, raw []byte, number int, envelope string, h rfc822.Header, bodyAt int, prob rfc822.Problems) {
 	m.part.Kind, m.part.Number = gofastcore.PartMessage, number
+	r.leadText(m)
 	r.headerProblems(m, prob)
 	report := m.decoding()
 
