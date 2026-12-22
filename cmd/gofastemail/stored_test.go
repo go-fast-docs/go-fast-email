@@ -73,7 +73,7 @@ func TestStoredUnknownKind(t *testing.T) {
 			t.Errorf("error does not list %q: %s", k, errs.String())
 		}
 	}
-	if !strings.Contains(errs.String(), "in Markdown and text, include stored data (data the file keeps but shows nowhere): all of it, or with =kinds only those kinds (such as markup_comment, field_code, macro)") {
+	if !strings.Contains(errs.String(), "in Markdown, HTML and text, include stored data (data the file keeps but shows nowhere): all of it, or with =kinds only those kinds (such as markup_comment, field_code, macro)") {
 		t.Errorf("help text: %s", errs.String())
 	}
 }
