@@ -423,7 +423,7 @@ func TestPictureAsStored(t *testing.T) {
 	}{
 		{"cut short", data[:scan+20], 64, 32, "the data of 2 images is not as the document shows them; of the first: the document turns or mirrors it, and it is not decoded: ", 0, false},
 		{"no header", data[:60], 0, 0, "the document turns or mirrors it, and its format is not decoded here: image/jpeg", 0, false},
-		{"no room", data, 64, 32, "and it is not decoded: decoding it would take more than the limits allow", 2000, true},
+		{"no room", corners(t, 160, 80, 6), 160, 80, "and it is not decoded: decoding it would take more than the limits allow", 40000 / gofastcore.PictureWork, true},
 	} {
 		doc := extract(t, withPicture[0].file(c.data), &gofastcore.Options{Images: gofastcore.ImagesData, Limits: gofastcore.Limits{MaxDecodedBytes: c.limit}})
 		got := images(doc)
