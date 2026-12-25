@@ -7,13 +7,13 @@ document model,
 The library uses the standard library and go-fast-core only; its command
 also uses go-fast-html and go-fast-rtf.
 
-**Speed and memory.** Messages are small, so the heap stays small and Go's garbage collector runs often: with many workers its pauses, not the reading, take most of the time. Memory can be traded for speed with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the command and the library keep Go's default, 100. On 7,551 messages (56 MB), each read from its file as a pipeline does (wall time, peak memory; [`bench/`](bench/README.md), measured with v0.10.3 on 2026-12-05):
+**Speed and memory.** Messages are small, so the heap stays small and Go's garbage collector runs often. Memory can be traded for speed with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the command and the library keep Go's default, 100. Beside other tools, on 7,551 messages, see [`bench/`](bench/README.md). The 600 messages of [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-25/REPORT.md) (47 MB), each read from disk and written as Markdown by one process (its wall time and peak memory, the median of 5 runs; measured with v0.16.0, in gofast v0.15.0, on 2026-12-25):
 
 | `GOGC` | One worker | Peak | 24 workers | Peak |
 |---|---|---|---|---|
-| 100 (default) | 0.51 s | 22 MB | 0.30 s | 37 MB |
-| 200 | 0.47 s | 31 MB | 0.13 s | 94 MB |
-| 400 | 0.43 s | 40 MB | 0.09 s | 219 MB |
+| 100 (default) | 0.49 s | 81 MB | 0.13 s | 253 MB |
+| 200 | 0.45 s | 114 MB | 0.12 s | 364 MB |
+| 400 | 0.43 s | 163 MB | 0.12 s | 362 MB |
 
 **Large messages.** A message's bytes are let go as soon as nothing still to be read is in them, text that needs no cleaning is not copied to be cleaned, and the command writes the JSON as it goes, never whole. The command on one message of about 100 MiB, its peak heap (the heap's objects, in use or not yet collected, sampled every 0.1 ms) and the process's peak resident size, median of 5 runs (`GOMAXPROCS=2`, Go's default `GOGC`; v0.12.0, then this release; measured on 2026-12-10):
 
