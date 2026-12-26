@@ -5,6 +5,7 @@
 # (.github/workflows/nightly.yml). A fuzz target in the code that is not
 # listed here is warned of there.
 . FuzzExtract
+./internal/oxocal FuzzParse
 ./internal/rtfcp FuzzDecompress
 ./internal/tnef FuzzParse
 ./internal/vobj FuzzVobj

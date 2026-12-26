@@ -32,13 +32,16 @@ import (
 
 // Property types.
 const (
+	ptInt16   = 0x0002
 	ptInt32   = 0x0003
+	ptDouble  = 0x0005
 	ptBool    = 0x000B
 	ptObject  = 0x000D
 	ptString8 = 0x001E
 	ptUnicode = 0x001F
 	ptTime    = 0x0040
 	ptBinary  = 0x0102
+	ptMulti   = 0x1000 // several values of the type
 )
 
 // Property ids ([MS-OXPROPS]).
@@ -107,11 +110,15 @@ type props struct {
 	// values holds the variable-length properties by tag when they come
 	// from a TNEF stream, not from a compound file (f is nil).
 	values map[uint32][]byte
-	fixed  map[uint32]uint64
-	label  string // the character set of PT_STRING8 values
+	// lists holds, then, the properties of several values.
+	lists map[uint32][][]byte
+	fixed map[uint32]uint64
+	label string // the character set of PT_STRING8 values
 	// alt, when label is UTF-8 taken from PR_INTERNET_CPID, is the ANSI
 	// code page of the message's locale: a PT_STRING8 value that is not
-	// valid UTF-8 is read in it.
+	// valid UTF-8 is read in it. It is that, too, when label is
+	// ISO-2022-JP (sevenBit), for a value with a byte past ASCII, which
+	// that set does not have.
 	alt   string
 	limit int64
 	m     *message
@@ -123,8 +130,9 @@ type props struct {
 	// and so be read many times over.
 	r *reader
 	// named is set when the object has named properties (ids from
-	// 0x8000), which are not read (outlookDetails).
+	// 0x8000), and names holds which are which (loadNames).
 	named bool
+	names map[named]uint16
 }
 
 func (r *reader) readProps(m *message, f *cfb.File, prefix []string, headerSize int) *props {
@@ -155,8 +163,11 @@ func (r *reader) readProps(m *message, f *cfb.File, prefix []string, headerSize 
 	for at := headerSize; at+16 <= len(buf); at += 16 {
 		tag := le.Uint32(buf[at:])
 		p.named = p.named || tag>>16 >= 0x8000
+		if tag>>16 == 0 { // no property: an id not found is 0 (loadNames)
+			continue
+		}
 		switch tag & 0xFFFF {
-		case ptInt32, ptBool, ptTime:
+		case ptInt16, ptInt32, ptBool, ptTime, ptDouble:
 			p.fixed[tag] = le.Uint64(buf[at+8:])
 		}
 	}
@@ -193,7 +204,12 @@ func (p *props) read(id, typ uint16) ([]byte, bool) {
 		}
 		return v, ok
 	}
-	name := substg(id, typ)
+	return p.stream(substg(id, typ), id, typ)
+}
+
+// stream returns the content of the stream of the given name, of a
+// property of the given id and type, to at most the message limit.
+func (p *props) stream(name string, id, typ uint16) ([]byte, bool) {
 	s, ok := p.open(name)
 	if !ok {
 		return nil, false
@@ -341,25 +357,33 @@ type rawStr struct {
 // strRaw is str, with the property's bytes as read.
 func (p *props) strRaw(id uint16) (string, rawStr) {
 	if b, ok := p.read(id, ptUnicode); ok {
+		return p.decode(b, ptUnicode)
+	}
+	if b, ok := p.read(id, ptString8); ok {
+		return p.decode(b, ptString8)
+	}
+	return "", rawStr{}
+}
+
+// decode reads the bytes of a string of the given type.
+func (p *props) decode(b []byte, typ uint16) (string, rawStr) {
+	if typ == ptUnicode {
 		s, res := rfc822.DecodeUTF16(b, true)
 		if res.Replaced {
 			p.m.charsetReport()("utf-16le", res)
 		}
 		return strings.TrimRight(s, "\x00"), rawStr{b, ptUnicode, "utf-16le"}
 	}
-	if b, ok := p.read(id, ptString8); ok {
-		b = bytes.TrimRight(b, "\x00")
-		label := p.label
-		if p.alt != "" && !utf8.Valid(b) {
-			label = p.alt
-		}
-		s, res := rfc822.DecodeCharsetDefault(label, p.m.def, b)
-		if !res.Known || res.Replaced || res.Detected != "" {
-			p.m.charsetReport()(label, res)
-		}
-		return s, rawStr{b, ptString8, label}
+	b = bytes.TrimRight(b, "\x00")
+	label := p.label
+	if p.alt != "" && (p.label == labelJIS && !ascii(b) || p.label != labelJIS && !utf8.Valid(b)) {
+		label = p.alt
 	}
-	return "", rawStr{}
+	s, res := rfc822.DecodeCharsetDefault(label, p.m.def, b)
+	if !res.Known || res.Replaced || res.Detected != "" {
+		p.m.charsetReport()(label, res)
+	}
+	return s, rawStr{b, ptString8, label}
 }
 
 func (p *props) int32(id uint16) (int32, bool) {
@@ -383,6 +407,11 @@ func (p *props) time(id uint16) (time.Time, bool) {
 	t := int64(v) - epochDiff
 	return time.Unix(t/10_000_000, t%10_000_000*100).UTC(), true
 }
+
+// labelJIS is ISO-2022-JP, which mail in Japanese is sent in: a set of
+// seven bits, that Outlook names as a message's Internet code page and does
+// not write its 8-bit strings in.
+const labelJIS = "iso-2022-jp"
 
 // codepageLabel names the character set of a Windows code page.
 func codepageLabel(cp int32) string {
@@ -424,7 +453,7 @@ func codepageLabel(cp int32) string {
 	case 51932:
 		return "euc-jp"
 	case 50220, 50221, 50222:
-		return "iso-2022-jp"
+		return labelJIS
 	}
 	if cp >= 28592 && cp <= 28606 {
 		return fmt.Sprintf("iso-8859-%d", cp-28590)
@@ -435,8 +464,14 @@ func codepageLabel(cp int32) string {
 // localeCodepage names the Windows ANSI code page of a locale identifier
 // (PR_MESSAGE_LOCALE_ID, [MS-LCID]) by its primary language, for the
 // languages whose code page does not depend on the sublanguage and is one
-// this library decodes; "" for the others.
+// this library decodes, and Chinese by its region; "" for the others.
 func localeCodepage(lcid int32) string {
+	switch lcid & 0xFFFF {
+	case 0x0404, 0x0C04, 0x1404:
+		return "big5" // zh-TW, zh-HK, zh-MO
+	case 0x0804, 0x1004:
+		return "gbk" // zh-CN, zh-SG
+	}
 	switch lcid & 0x3FF {
 	case 0x03, 0x06, 0x07, 0x09, 0x0A, 0x0B, 0x0C, 0x0F, 0x10, 0x13, 0x14, 0x16, 0x1D, 0x21, 0x2D, 0x36, 0x38, 0x3E, 0x41, 0x56:
 		return "windows-1252" // ca, da, de, en, es, fi, fr, is, it, nl, no, pt, sv, id, eu, af, fo, ms, sw, gl
@@ -458,6 +493,10 @@ func localeCodepage(lcid int32) string {
 		return "windows-1258" // vi
 	case 0x1E:
 		return "windows-874" // th
+	case 0x11:
+		return "shift_jis" // ja
+	case 0x12:
+		return "euc-kr" // ko
 	}
 	return ""
 }
@@ -533,7 +572,7 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 		p.label = codepageLabel(cp)
 	} else if cp, ok := p.int32(pidInternetCPID); ok {
 		p.label = codepageLabel(cp)
-		if lcid, ok := p.int32(pidMessageLocaleID); ok && cp == 65001 {
+		if lcid, ok := p.int32(pidMessageLocaleID); ok && (cp == 65001 || p.label == labelJIS) {
 			p.alt = localeCodepage(lcid)
 		}
 	}
@@ -663,7 +702,7 @@ func (r *reader) outlook(f *cfb.File, prefix []string, headerSize int) {
 		return v
 	}
 	if v := given("message-class", pidMessageClass); v != "" {
-		m.outlookDetails(p, v)
+		r.outlookDetails(m, p, v)
 	}
 	given("message-id", pidInternetMessageID)
 	if v := extra["message-id"]; v != "" {

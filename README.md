@@ -34,8 +34,8 @@ Markdown's figures are text's to within 3 MiB, but for two that vary from run to
 |---|---|
 | `.eml` (RFC 5322, MIME) | Headers with RFC 2047 encoded words and RFC 2231 parameters; base64, quoted-printable, 7bit, 8bit, binary; every multipart kind; text/plain bodies as paragraphs, quotes and signature; HTML bodies, alternatives, attachments and attached messages handed to the caller's extractor |
 | `.mbox` | mboxo, mboxrd and mboxcl2; one part per message, read one message at a time |
-| `.msg` (MS-OXMSG) | Subject, sender, recipients, dates, transport headers, plain body; HTML body and compressed RTF body (MS-OXRTFCP) handed to the caller's extractor; attachments by value, attached messages (read recursively), OLE objects and attachments by reference listed |
-| `winmail.dat` (MS-OXTNEF) | Inside a message or as a file: subject, message class, plain body; HTML and RTF bodies and attachments as for `.msg`, attached messages read recursively |
+| `.msg` (MS-OXMSG) | Subject, sender, recipients, dates, transport headers, plain body; HTML body and compressed RTF body (MS-OXRTFCP) handed to the caller's extractor; attachments by value, attached messages (read recursively), OLE objects and attachments by reference listed; the details of a calendar item, a task, a contact or a contact list (How an Outlook item maps, below) |
+| `winmail.dat` (MS-OXTNEF) | Inside a message or as a file: subject, message class, plain body; HTML and RTF bodies and attachments as for `.msg`, attached messages read recursively, the details of an Outlook item |
 | `.ics` (RFC 5545, vCalendar 1.0) | Events, to-dos, journal entries, free/busy and availability: summary, details, descriptions and comments, alarms; Outlook's HTML description and inline attachments handed to the caller's extractor; every other property in attributes; byte offsets and UID on every block |
 | `.vcf` (RFC 6350, 2426, vCard 2.1) | Each card: name, details with their types and Apple's labels, notes, inline photos and logos as images; every other property in attributes; byte offsets and UID on every block |
 
@@ -421,12 +421,10 @@ Outlook message's date is a property stored in UTC.
   part with the subject as heading and the plain body (`PR_BODY`, or the
   old `attBody` in its code page) as blocks; the HTML and compressed RTF
   bodies, the attachments and attached messages (read recursively) as its
-  own embedded documents, as for an Outlook message. Named and
-  multi-valued properties are not read; where they hold a calendar
-  item's, a task's or a contact's details, `input.unread_content` says
-  so. TNEF has been tested only on
-  streams the tests build, written from [MS-OXTNEF], never on a
-  winmail.dat written by Outlook: the public corpus has none.
+  own embedded documents, as for an Outlook message. The message class
+  is `PR_MESSAGE_CLASS`, or the older attribute `attMessageClass`, its
+  older names given as those they stand for
+  (`IPM.Microsoft Schedule.MtgReq` is `IPM.Schedule.Meeting.Request`).
 - **Delivery reports** (`multipart/report`, RFC 6522; a bounce): the
   delivery status (`message/delivery-status`, RFC 3464, and
   `message/global-delivery-status`, RFC 6533) and the header of the
@@ -506,9 +504,11 @@ no such code points. `text.c1_read_as_windows_1252` gives the counts.
 
 In a `.msg`, 8-bit strings are read in `PR_MESSAGE_CODEPAGE`, else in
 `PR_INTERNET_CPID`. When that is UTF-8 and a string is not valid UTF-8,
-it is read in the ANSI code page of the message's locale
-(`PR_MESSAGE_LOCALE_ID`, by primary language: windows-1250 to 1258 or
-874), as Outlook writes them.
+or is ISO-2022-JP and a string has a byte past ASCII, which that set does
+not have, it is read in the ANSI code page of the message's locale
+(`PR_MESSAGE_LOCALE_ID`, by primary language: windows-1250 to 1258, 874,
+Shift_JIS for Japanese, EUC-KR for Korean; for Chinese by region, Big5 or
+GBK), as Outlook writes them.
 
 ## Content lines (calendars and contact lists)
 
@@ -662,6 +662,61 @@ calendar, with `Attrs["component"] = "vcard"`;
 `Loc.Anchor` and `Loc.Offset`/`Length` as for a calendar (the details
 paragraph spans the card).
 
+## How an Outlook item maps
+
+A calendar item (an appointment, a meeting request, response or
+cancellation, a changed occurrence of a repeated one), a task, a contact
+or a contact list, in a `.msg` or a TNEF stream, is a message, known by its
+message class (`IPM.Appointment`, `IPM.Schedule.Meeting.*`,
+`IPM.OLE.CLASS.{00061055-0000-0000-C000-000000000046}`, `IPM.Task`,
+`IPM.TaskRequest.*`, `IPM.Contact`, `IPM.DistList`). It is read as one,
+and its details are a `paragraph` after the headers, one `Label: value`
+line each, with `Attrs["component"]` = `calendar_item`, `task`, `contact`
+or `contact_list`. The labels are those of a calendar and a contact list
+where they have one. What the item does not hold has no line.
+
+- **Calendar item:** `Start`, `End`, `Time zone` (as the file names it,
+  where it does not hold its rules), `Proposed start`, `Proposed end`,
+  `Repeats`, `Repeats until`, `Not on` (occurrences cancelled), `Changed`
+  (the occurrence, then `to` and its new start if it was moved),
+  `Location`, `Status` (`cancelled`), `Response` (`accepted`,
+  `tentative`, `declined`), `Show as` (`free`, `tentative`, `busy`,
+  `out of office`, `working elsewhere`), `Categories`, `Companies`,
+  `Billing`, `Mileage`, `Alarm`. The organiser and those invited are the
+  message's `From`, `To` and `Cc`.
+  A time is given in the zone whose rules the item holds, with its
+  distance from UTC and the name Windows has for the zone:
+  `2026-03-08T01:30:00-05:00 (Eastern Standard Time)`; in UTC without
+  them. The start and the end of an item of whole days are dates, the end
+  the day after the last, as in a calendar (`DTEND`); without the zone's
+  rules they are times in UTC, followed by `(all day)`.
+  `Repeats` is the file's own description, in the language of who wrote it
+  (`every Monday and Thursday from 10:30 PM to 11:00 PM`), or, where it has
+  none, the pattern written as an `RRULE`
+  (`FREQ=WEEKLY;BYDAY=FR;UNTIL=20231231`). The dates of the occurrences are
+  in the item's own time zone. The changed ones are attached messages, with
+  details of their own.
+- **Task:** `Start`, `Due`, `Completed`, `Repeats`, `Not on`, `Changed`,
+  `Status` (`not started`, `in progress`, `completed`,
+  `waiting on someone else`, `deferred`), `Complete` (per cent), `Owner`,
+  `Assigned by`, `Estimated work`, `Actual work` (minutes), `Categories`,
+  `Companies`, `Billing`, `Mileage`, `Alarm`. A date is one where the file
+  has midnight, else the time as it has it, in UTC.
+- **Contact:** `Name` (where it is not the subject), `Organization`
+  (company, department), `Title`, `Nickname`, `Email` (three),
+  `Phone` with its kind (`+33 1 23 45 67 89 (work)`; `work, fax`),
+  `Address` with its kind (`work`, `home`, `other`): as the file has it
+  written out, its lines joined by `, `, then the street, city, state,
+  postal code and country it holds beside it and that are not in it;
+  `URL`, `Birthday`, `Anniversary`, `Gender`, `IMPP`, `Profession`,
+  `Office`, `Manager`, `Assistant`, `Spouse`, `Children`, `Hobbies`,
+  `Referred by`, `Account`, `Customer ID`, `Government ID`,
+  `User field 1` to `4`, `Categories`, `Companies`, `Billing`, `Mileage`.
+- **Contact list:** a `Member` line each, `Name <address>`; `Categories`,
+  `Companies`, `Billing`, `Mileage`.
+
+A number the format gives no word for is given as it is (`Status: 9`).
+
 ## What the file declares
 
 The go-fast libraries report what a file declares about the display of
@@ -722,7 +777,7 @@ severity is the highest of theirs.
 | `input.repaired` | Blank lines or text before the header of a file's message (info; What is read, above); a header section ended by a line that is not a header; a `Date` header that is not a date that can be read, kept as written in `Metadata.Extra["date"]` (info; a single message); lines of a delivery status report that are not header fields, read as text (info); a multipart body without closing boundary or without any boundary; base64 with characters outside its alphabet; a part whose transfer encoding is not base64, quoted-printable, 7bit, 8bit or binary, read as it is (severity warning: its text may be wrong); an unreadable compressed RTF body; a compressed RTF body cut short, read as far as it goes (the stream has fewer bytes than the compressed size its header states, or gives fewer bytes of RTF than the raw size it states; the message gives both counts; severity warning); a damaged TNEF stream (cut short, a wrong checksum, an unreadable property list); an Outlook compound file whose short streams cannot be read (the properties in them are missing; severity error); an Outlook property stream the compound file cannot give in full, as one that states more bytes than the file has or whose sectors lie past the file's end (what cannot be read is missing; severity error; the streams named by their paths, once per part); in a calendar or contact list, an unmatched `END`, a missing `END`, lines that are not content lines (see Content lines) |
 | `input.external_reference` | An Outlook attachment by reference names a file outside the message; a `message/external-body` part names content elsewhere (its URL or file is in the message; nothing is fetched); a calendar's `ATTACH` or a card's `PHOTO` or `LOGO` is given by a URI. Worded by go-fast-core's `ExternalReferenceMessage`, as in every go-fast library (each format has one of the three kinds): `1 reference to a file or address outside the document (an attachment's path: "C:\\a.doc"); nothing was fetched`, or `2 references to files or addresses outside the document (attachments' paths: "C:\\a.doc"; "C:\\b.doc"); nothing was fetched`. The number is of places, as core's README counts them: each attachment, part or property that refers outside counts, the same path or address given twice counting twice; the first eight distinct values are named, followed by "and others" when there are more. The count has no bound |
 | `image.as_stored` (warning) | With `ImagesData`, a JPEG or PNG that a browser shows turned or mirrored, or a JPEG of four inks, is given as it is attached, as it is damaged, or a limit leaves no room for it |
-| `input.unread_content` | An Outlook calendar item (an appointment or a meeting request, response or cancellation), task, contact or contact list, in an Outlook message or a TNEF stream, whose details are in named properties, which are not read: its time and place, its dates and status, its addresses and numbers, its members. One warning for the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library: "1 calendar item's time and place". The item is known by its message class (`IPM.Appointment`, `IPM.Schedule.Meeting.*`, `IPM.Task`, `IPM.TaskRequest.*`, `IPM.Contact`, `IPM.DistList`, and a recurring meeting's exception, `IPM.OLE.CLASS.{00061055-0000-0000-C000-000000000046}`); a message of another class, or one with no named properties, says nothing |
+| `input.unread_content` | A part of the details of an Outlook item (How an Outlook item maps, above) that cannot be read: how a calendar item or a task repeats, in a pattern of another calendar than the Gregorian, counted from the day a task was done, or that does not hold together ("1 calendar item's repetition"); the members of a contact list that are only pointed to in an address book the file does not hold ("2 contact list members"); or all that is in named properties, in a file that has some and does not say which they are ("1 calendar item's time and place", "1 task's dates and status", "1 contact's details", "1 contact list's members"). Worded by go-fast-core's `UnreadContentMessage` as in every go-fast library |
 | `limit.exceeded` (error) | Any limit below, and the fixed bounds after it |
 | `part.no_text` (info) | A message, calendar, contact list or delivery status report with no text at all: nothing is missing from the output |
 | `email.component_without_text` (warning) | Components of a calendar or contact list with no text give no block, so their properties are not in the output; the count and the kinds |
@@ -785,7 +840,9 @@ count, where it cuts:
   are not read); and the bounds of a header section for the transport
   headers. A compound file with more than 262,144 directory entries is
   refused with `ErrLimitExceeded`.
-- TNEF streams: 10,000 attachments, and 10,000 properties in a list.
+- TNEF streams: 10,000 attachments, and 10,000 properties in a list, with
+  10,000 values of those that have several. In an Outlook message, 10,000
+  values of one property.
 - Calendars and contact lists (held in memory whole, up to
   `Extractor.MaxMessageBytes`): components nest at most 32 deep
   (`MaxComponentDepth`; deeper ones are skipped with what is in them); a
@@ -832,10 +889,10 @@ told apart.
   caller's dispatcher; nothing is verified or decrypted.
 - uuencoded attachments inside text bodies, `message/partial`, and
   `message/external-body` (passed on as embedded documents, never fetched).
-- Outlook named properties (`__nameid_version1.0`), multi-valued
-  properties, and the CRC of compressed RTF. The details of a calendar
-  item, a task, a contact or a contact list are in named properties:
-  that they are not read is said in `input.unread_content`.
+- Outlook named properties (`__nameid_version1.0`) and multi-valued
+  properties other than those of the items above (fields a user added,
+  the flags and categories of a mail, a contact's name in phonetic
+  script), and the CRC of compressed RTF.
 - Character sets other than those above (UTF-7, ...).
 - Byte offsets (`Loc.Offset`) for the blocks of a TNEF stream, and for an
   Outlook message's blocks other than its plain body's, whose streams are

@@ -89,10 +89,9 @@ const (
 //	                      part names content elsewhere, or a calendar's
 //	                      ATTACH or a card's PHOTO or LOGO is given by a
 //	                      URI; nothing is fetched
-//	input.unread_content  an Outlook calendar item, task, contact or
-//	                      contact list (in a .msg or a TNEF stream) whose
-//	                      details are in named properties, which are not
-//	                      read
+//	input.unread_content  a part of the details of an Outlook calendar
+//	                      item, task, contact or contact list (in a .msg
+//	                      or a TNEF stream) that cannot be read
 //	part.no_text          a message, calendar, contact list, text
 //	                      alternative or delivery status report with no
 //	                      text at all (info)

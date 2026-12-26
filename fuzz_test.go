@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-email"
+	"github.com/go-fast-docs/go-fast-email/internal/msgtest"
 )
 
 // FuzzExtract feeds arbitrary bytes to Extract. Whatever the input, the
@@ -25,6 +26,16 @@ func FuzzExtract(f *testing.F) {
 	// A message with a winmail.dat, not encoded, so that the fuzzer
 	// changes the TNEF stream directly.
 	f.Add(append([]byte("From: a\nContent-Type: application/ms-tnef\n\n"), winmailDat()...))
+	// Outlook items, whose details are in named properties.
+	item := []msgtest.Prop{{ID: 0x001A, Value: "IPM.Appointment"}, prop(msgtest.SetAppointment, 0x820D, time.Unix(1.7e9, 0)),
+		prop(msgtest.SetAppointment, 0x825E, zone("Z", 300, -60, [3]uint16{11, 0, 1}, [3]uint16{3, 0, 2})),
+		prop(msgtest.SetAppointment, 0x8223, true), prop(msgtest.SetAppointment, 0x8216, weekly()),
+		{Set: msgtest.SetPublic, Name: "Keywords", Value: []string{"a", "b"}}}
+	list := []msgtest.Prop{{ID: 0x001A, Value: "IPM.DistList"}, prop(msgtest.SetAddress, 0x8054, [][]byte{oneOff("Ann", "a@example.com")})}
+	for _, props := range [][]msgtest.Prop{item, list} {
+		f.Add(msgtest.Build(msgtest.Msg{Props: props}))
+		f.Add(msgtest.TNEF(msgtest.TNEFAttr(1, 0x00069003, msgtest.TNEFProps(msgtest.TNEFOf(props)...))))
+	}
 	// A calendar and a contact list.
 	f.Add([]byte(calendar))
 	f.Add([]byte(invitation))

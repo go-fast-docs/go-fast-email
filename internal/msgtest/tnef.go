@@ -2,6 +2,8 @@ package msgtest
 
 import (
 	"encoding/binary"
+	"math"
+	"time"
 	"unicode/utf16"
 )
 
@@ -30,15 +32,35 @@ func TNEFAttr(level byte, id uint32, data []byte) []byte {
 }
 
 // TNEFProp is one MAPI property of a TNEF property list. Value is a
-// string, []byte (binary, or with Type 0x000D an object), int32, bool or
-// uint64 (a time).
+// string, []byte (binary, or with Type 0x000D an object), int16, int32,
+// float64, bool or uint64 (a time), or several values: []string or [][]byte.
 type TNEFProp struct {
 	ID    uint16
 	Type  uint16 // 0 to take it from Value
 	Value any
 	// LID, for a named property (ID from 0x8000), is its number in its
-	// property set, written after the ID with a zero GUID and kind 0.
-	LID uint32
+	// property set, written after the ID with the set's GUID (zero where
+	// Set is empty) and kind 0; Name, its name there, written with kind 1.
+	LID  uint32
+	Set  string
+	Name string
+}
+
+// TNEFOf returns the properties of a message as those of a TNEF stream,
+// the named ones with ids of the stream's own.
+func TNEFOf(props []Prop) []TNEFProp {
+	var out []TNEFProp
+	for i, p := range props {
+		q := TNEFProp{ID: p.ID, Type: p.Type, Value: p.Value, LID: p.LID, Set: p.Set, Name: p.Name}
+		if p.Set != "" {
+			q.ID = 0x8000 + uint16(i)
+		}
+		if t, ok := p.Value.(time.Time); ok {
+			q.Value = uint64(t.Unix()*10_000_000 + 116444736000000000)
+		}
+		out = append(out, q)
+	}
+	return out
 }
 
 // TNEFProps encodes a property list (attMsgProps, attAttachment).
@@ -53,6 +75,7 @@ func TNEFProps(props ...TNEFProp) []byte {
 	for _, p := range props {
 		typ := p.Type
 		var fixed, variable []byte
+		var several [][]byte
 		switch v := p.Value.(type) {
 		case string:
 			if typ == 0 {
@@ -68,6 +91,17 @@ func TNEFProps(props ...TNEFProp) []byte {
 				typ = 0x0102
 			}
 			variable = v
+		case []string:
+			typ = 0x101F
+			for _, s := range v {
+				several = append(several, utf16le(s))
+			}
+		case [][]byte:
+			typ, several = 0x1102, v
+		case int16:
+			typ, fixed = 0x0002, le.AppendUint32(nil, uint32(uint16(v)))
+		case float64:
+			typ, fixed = 0x0005, le.AppendUint64(nil, math.Float64bits(v))
 		case int32:
 			typ, fixed = 0x0003, le.AppendUint32(nil, uint32(v))
 		case bool:
@@ -78,21 +112,36 @@ func TNEFProps(props ...TNEFProp) []byte {
 		case uint64:
 			typ, fixed = 0x0040, le.AppendUint64(nil, v)
 		}
-		if variable == nil && fixed == nil {
+		if variable == nil && fixed == nil && several == nil {
 			panic("msgtest: TNEFProp value of an unknown type")
 		}
 		out = le.AppendUint16(out, typ)
 		out = le.AppendUint16(out, p.ID)
 		if p.ID >= 0x8000 {
-			out = append(out, make([]byte, 16)...) // the property set's GUID
-			out = le.AppendUint32(out, 0)          // MNID_ID
-			out = le.AppendUint32(out, p.LID)
+			set := make([]byte, 16)
+			copy(set, p.Set)
+			out = append(out, set...)
+			if p.Name == "" {
+				out = le.AppendUint32(out, 0) // MNID_ID
+				out = le.AppendUint32(out, p.LID)
+			} else {
+				name := utf16le(p.Name)
+				out = le.AppendUint32(out, 1) // MNID_STRING
+				out = le.AppendUint32(out, uint32(len(name)))
+				out = append(out, name...)
+				pad()
+			}
 		}
 		if variable != nil {
-			out = le.AppendUint32(out, 1)
-			out = le.AppendUint32(out, uint32(len(variable)))
-			out = append(out, variable...)
-			pad()
+			several = [][]byte{variable}
+		}
+		if several != nil {
+			out = le.AppendUint32(out, uint32(len(several)))
+			for _, v := range several {
+				out = le.AppendUint32(out, uint32(len(v)))
+				out = append(out, v...)
+				pad()
+			}
 		} else {
 			out = append(out, fixed...)
 		}
