@@ -3,6 +3,7 @@ package msgtest
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"time"
 	"unicode/utf16"
 )
@@ -19,11 +20,66 @@ const (
 )
 
 // Prop is one property. Value is a string (written as PT_UNICODE unless
-// Type says PT_STRING8), []byte, int32, bool or time.Time.
+// Type says PT_STRING8), []byte, int16, int32, float64, bool, time.Time,
+// or several values: []string or [][]byte.
 type Prop struct {
 	ID    uint16
 	Type  uint16 // zero: from the value
 	Value any
+	// Set, for a named property, is its property set, a GUID of 16 bytes
+	// as stored; it is known in the set by its number LID, or by Name. ID
+	// is not used: the builder gives it one.
+	Set  string
+	LID  uint32
+	Name string
+}
+
+// Property sets ([MS-OXPROPS] 1.3.2).
+const (
+	SetAppointment = "\x02\x20\x06\x00\x00\x00\x00\x00\xC0\x00\x00\x00\x00\x00\x00\x46"
+	SetTask        = "\x03\x20\x06\x00\x00\x00\x00\x00\xC0\x00\x00\x00\x00\x00\x00\x46"
+	SetAddress     = "\x04\x20\x06\x00\x00\x00\x00\x00\xC0\x00\x00\x00\x00\x00\x00\x46"
+	SetCommon      = "\x08\x20\x06\x00\x00\x00\x00\x00\xC0\x00\x00\x00\x00\x00\x00\x46"
+	SetPublic      = "\x29\x03\x02\x00\x00\x00\x00\x00\xC0\x00\x00\x00\x00\x00\x00\x46"
+)
+
+// nameMap gathers the named properties of a file: their GUIDs, entries and
+// names, as "__nameid_version1.0" holds them.
+type nameMap struct {
+	ids            map[string]uint16
+	guids, entries []byte
+	names          []byte
+}
+
+func (n *nameMap) id(p Prop) uint16 {
+	key := fmt.Sprintf("%s %d %s", p.Set, p.LID, p.Name)
+	if id, ok := n.ids[key]; ok {
+		return id
+	}
+	le := binary.LittleEndian
+	index := uint16(len(n.ids))
+	kind := uint16(2) << 1 // PS_PUBLIC_STRINGS has a number of its own
+	if p.Set != SetPublic {
+		kind = uint16(3+len(n.guids)/16) << 1
+		n.guids = append(n.guids, p.Set...)
+	}
+	v := p.LID
+	if p.Name != "" {
+		kind |= 1
+		v = uint32(len(n.names))
+		text := utf16le(p.Name)
+		text = text[:len(text)-2]
+		n.names = le.AppendUint32(n.names, uint32(len(text)))
+		n.names = append(n.names, text...)
+		for len(n.names)%4 != 0 {
+			n.names = append(n.names, 0)
+		}
+	}
+	n.entries = le.AppendUint32(n.entries, v)
+	n.entries = le.AppendUint16(n.entries, kind)
+	n.entries = le.AppendUint16(n.entries, index)
+	n.ids[key] = 0x8000 + index
+	return n.ids[key]
 }
 
 // Msg is an Outlook message to write.
@@ -43,11 +99,16 @@ type Attachment struct {
 // Build returns the message as a .msg file.
 func Build(m Msg) []byte {
 	streams := map[string][]byte{}
-	m.streams(streams, "", 32)
+	names := &nameMap{ids: map[string]uint16{}}
+	m.streams(streams, "", 32, names)
+	if len(names.ids) > 0 {
+		const dir = "__nameid_version1.0/__substg1.0_"
+		streams[dir+"00020102"], streams[dir+"00030102"], streams[dir+"00040102"] = names.guids, names.entries, names.names
+	}
 	return Compound(streams)
 }
 
-func (m Msg) streams(out map[string][]byte, prefix string, headerSize int) {
+func (m Msg) streams(out map[string][]byte, prefix string, headerSize int, names *nameMap) {
 	head := make([]byte, headerSize)
 	if headerSize >= 24 {
 		le := binary.LittleEndian
@@ -56,30 +117,41 @@ func (m Msg) streams(out map[string][]byte, prefix string, headerSize int) {
 		le.PutUint32(head[16:], uint32(len(m.Recipients)))
 		le.PutUint32(head[20:], uint32(len(m.Attachments)))
 	}
-	writeProps(out, prefix, head, m.Props)
+	writeProps(out, prefix, head, m.Props, names)
 	for i, r := range m.Recipients {
 		p := fmt.Sprintf("%s__recip_version1.0_#%08X/", prefix, i)
-		writeProps(out, p, make([]byte, 8), r)
+		writeProps(out, p, make([]byte, 8), r, names)
 	}
 	for i, a := range m.Attachments {
 		p := fmt.Sprintf("%s__attach_version1.0_#%08X/", prefix, i)
 		props := a.Props
 		if a.Embedded != nil {
 			props = append(props, Prop{ID: 0x3705, Value: int32(5)})
-			a.Embedded.streams(out, p+"__substg1.0_3701000D/", 24)
+			a.Embedded.streams(out, p+"__substg1.0_3701000D/", 24, names)
 		}
-		writeProps(out, p, make([]byte, 8), props)
+		writeProps(out, p, make([]byte, 8), props, names)
 	}
 }
 
-func writeProps(out map[string][]byte, prefix string, head []byte, props []Prop) {
+func writeProps(out map[string][]byte, prefix string, head []byte, props []Prop, names *nameMap) {
 	le := binary.LittleEndian
 	stream := append([]byte(nil), head...)
 	for _, p := range props {
 		entry := make([]byte, 16)
 		typ := p.Type
+		if p.Set != "" {
+			p.ID = names.id(p)
+		}
 		var data []byte
 		variable := false
+		several := func(values [][]byte, one int) {
+			for i, v := range values {
+				data = le.AppendUint32(data, uint32(len(v)))
+				data = append(data, make([]byte, one-4)...)
+				out[fmt.Sprintf("%s__substg1.0_%04X%04X-%08X", prefix, p.ID, typ, i)] = v
+			}
+			variable = true
+		}
 		switch v := p.Value.(type) {
 		case string:
 			if typ == TypeString8 {
@@ -97,6 +169,22 @@ func writeProps(out map[string][]byte, prefix string, head []byte, props []Prop)
 				typ = TypeBinary
 			}
 			data, variable = v, true
+		case []string:
+			typ = 0x1000 | TypeUnicode
+			var values [][]byte
+			for _, s := range v {
+				values = append(values, utf16le(s))
+			}
+			several(values, 4)
+		case [][]byte:
+			typ = 0x1000 | TypeBinary
+			several(v, 8)
+		case int16:
+			typ = 0x0002
+			le.PutUint16(entry[8:], uint16(v))
+		case float64:
+			typ = 0x0005
+			le.PutUint64(entry[8:], math.Float64bits(v))
 		case int32:
 			typ = TypeInt32
 			le.PutUint32(entry[8:], uint32(v))

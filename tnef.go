@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
@@ -88,10 +89,14 @@ func (e *Extractor) tnefDocument(ctx context.Context, data []byte, opts *gofastc
 	r.head(m, subject, nil)
 	md := &r.doc.Metadata
 	md.Title = gofastcore.ExpandLigatures(subject)
+	if _, ok := p.values[uint32(pidMessageClass)<<16|ptUnicode]; !ok && len(t.Class) > 0 {
+		if _, ok := p.values[uint32(pidMessageClass)<<16|ptString8]; !ok {
+			p.values[uint32(pidMessageClass)<<16|ptString8] = []byte(oldClass(string(t.Class)))
+		}
+	}
 	if v := m.line(p.str(pidMessageClass)); v != "" {
 		md.Extra = map[string]string{"message-class": v}
-		p.named = t.Named > 0
-		m.outlookDetails(p, v)
+		r.outlookDetails(m, p, v)
 	}
 	if v := m.line(p.str(pidInternetMessageID)); v != "" {
 		if md.Extra == nil {
@@ -130,6 +135,30 @@ func (e *Extractor) tnefDocument(ctx context.Context, data []byte, opts *gofastc
 	return r.finish()
 }
 
+// oldClass is the message class a class of the older mail program stands
+// for in a TNEF stream's attribute ([MS-OXTNEF] 2.1.3.3.4), or class.
+func oldClass(class string) string {
+	switch strings.ToLower(class) {
+	case "ipm.microsoft mail.note":
+		return "IPM.Note"
+	case "ipm.microsoft mail.read receipt":
+		return "Report.IPM.Note.IPNRN"
+	case "ipm.microsoft mail.non-delivery":
+		return "Report.IPM.Note.NDR"
+	case "ipm.microsoft schedule.mtgreq":
+		return "IPM.Schedule.Meeting.Request"
+	case "ipm.microsoft schedule.mtgrespp":
+		return "IPM.Schedule.Meeting.Resp.Pos"
+	case "ipm.microsoft schedule.mtgrespn":
+		return "IPM.Schedule.Meeting.Resp.Neg"
+	case "ipm.microsoft schedule.mtgrespa":
+		return "IPM.Schedule.Meeting.Resp.Tent"
+	case "ipm.microsoft schedule.mtgcncl":
+		return "IPM.Schedule.Meeting.Canceled"
+	}
+	return class
+}
+
 // tnefFile reads a file that is a TNEF stream (a winmail.dat saved on its
 // own), to at most the message limit.
 func (r *reader) tnefFile(src io.ReaderAt, size int64) (*gofastcore.Document, error) {
@@ -156,11 +185,29 @@ func (r *reader) tnefFile(src io.ReaderAt, size int64) (*gofastcore.Document, er
 // properties of a TNEF stream.
 func tnefProps(m *message, list []tnef.Prop, limit int64) *props {
 	m.props++
-	p := &props{values: map[uint32][]byte{}, fixed: map[uint32]uint64{}, limit: limit, m: m, serial: m.props}
+	p := &props{values: map[uint32][]byte{}, lists: map[uint32][][]byte{}, names: map[named]uint16{}, fixed: map[uint32]uint64{}, limit: limit, m: m, serial: m.props}
 	for _, pr := range list {
-		tag := uint32(pr.ID)<<16 | uint32(pr.Type)
+		id := pr.ID
+		if id == 0 { // no property: an id not found is 0
+			continue
+		}
+		if id >= 0x8000 {
+			// Named: the ids are the writer's own. Those of the sets
+			// read are numbered here in turn, so that no two are one.
+			n := named{set: propSets[string(pr.Set)], lid: pr.LID, name: strings.ToLower(pr.Name)}
+			if _, ok := p.names[n]; ok || n.set == 0 || len(p.names) >= 0x7FFF {
+				continue
+			}
+			id = 0x8000 + uint16(len(p.names))
+			p.names[n] = id
+		}
+		tag := uint32(id)<<16 | uint32(pr.Type)
+		if pr.Values != nil {
+			p.lists[tag] = pr.Values
+			continue
+		}
 		switch pr.Type {
-		case ptInt32, ptBool, ptTime:
+		case ptInt16, ptInt32, ptBool, ptTime, ptDouble:
 			var v [8]byte
 			copy(v[:], pr.Value)
 			p.fixed[tag] = binary.LittleEndian.Uint64(v[:])

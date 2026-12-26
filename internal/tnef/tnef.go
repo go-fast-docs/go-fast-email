@@ -15,6 +15,8 @@ package tnef
 import (
 	"encoding/binary"
 	"errors"
+	"strings"
+	"unicode/utf16"
 )
 
 // Signature is the first four bytes of a TNEF stream, little-endian.
@@ -27,6 +29,7 @@ var ErrNotTNEF = errors.New("tnef: no TNEF signature")
 const (
 	attSubject        = 0x8004
 	attBody           = 0x800C
+	attMessageClass   = 0x8008
 	attAttachData     = 0x800F
 	attAttachTitle    = 0x8010
 	attAttachRendData = 0x9002
@@ -55,13 +58,20 @@ const (
 	mvFlag     = 0x1000
 )
 
-// Prop is one MAPI property: its id and type and, for a single value, its
-// bytes as stored (a fixed-size value in its little-endian bytes, padding
-// removed; a variable-size one as it is). Multi-valued properties and named
-// properties (ids from 0x8000) are skipped.
+// Prop is one MAPI property: its id and type and its bytes as stored (a
+// fixed-size value in its little-endian bytes, padding removed; a
+// variable-size one as it is). One of several values, whose Type has the
+// bit 0x1000, has them in Values, which is not nil then.
 type Prop struct {
 	ID, Type uint16
 	Value    []byte
+	Values   [][]byte
+	// Of a named property (ID from 0x8000, the writer's own number for
+	// it): its set, a GUID of 16 bytes as stored, and its number in the
+	// set or its name.
+	Set  []byte
+	LID  uint32
+	Name string
 }
 
 // Attachment is one attachment: its title (8-bit file name), its data and
@@ -74,14 +84,11 @@ type Attachment struct {
 
 // Message is what a TNEF stream holds.
 type Message struct {
-	Codepage uint32 // attOemCodepage, 0 if absent
-	Subject  []byte // attSubject, 8-bit, NUL removed
-	Body     []byte // attBody, 8-bit in Codepage
-	Props    []Prop // attMsgProps
-	// Named is the number of named properties in attMsgProps, which are
-	// not read: an appointment's time and place, a task's dates, a
-	// contact's details are among them.
-	Named       int
+	Codepage    uint32 // attOemCodepage, 0 if absent
+	Class       []byte // attMessageClass, 8-bit, NUL removed
+	Subject     []byte // attSubject, 8-bit, NUL removed
+	Body        []byte // attBody, 8-bit in Codepage
+	Props       []Prop // attMsgProps
 	Attachments []Attachment
 	// Damaged: the stream ends inside an attribute, a checksum does not
 	// match, or a property list cannot be read to its end.
@@ -90,7 +97,8 @@ type Message struct {
 	More bool
 }
 
-// MaxItems bounds the attachments, and the properties of one list, read.
+// MaxItems bounds the attachments read, the properties of one list, and
+// the values of its properties of several values.
 const MaxItems = 10_000
 
 // Parse reads a TNEF stream. The values it returns are slices of data.
@@ -128,6 +136,8 @@ func Parse(data []byte) (*Message, error) {
 		switch level {
 		case 1: // the message
 			switch id & 0xFFFF {
+			case attMessageClass:
+				m.Class = trimNUL(value)
 			case attSubject:
 				m.Subject = trimNUL(value)
 			case attBody:
@@ -137,7 +147,7 @@ func Parse(data []byte) (*Message, error) {
 					m.Codepage = le.Uint32(value)
 				}
 			case attMsgProps:
-				m.Props, m.Named = m.props(value)
+				m.Props = m.props(value)
 			}
 		case 2: // an attachment
 			if id&0xFFFF == attAttachRendData {
@@ -158,7 +168,7 @@ func Parse(data []byte) (*Message, error) {
 			case attAttachData:
 				cur.Data = value
 			case attAttachment:
-				cur.Props, _ = m.props(value)
+				cur.Props = m.props(value)
 			}
 		}
 	}
@@ -182,13 +192,12 @@ func trimNUL(b []byte) []byte {
 
 // props reads an encoded property list ([MS-OXTNEF] 2.1.3.4): a count,
 // then each property's type, id, the name of a named property, and its
-// value or values, each padded to four bytes. named is the number of
-// named properties met, which are skipped.
-func (m *Message) props(b []byte) (out []Prop, named int) {
+// value or values, each padded to four bytes.
+func (m *Message) props(b []byte) (out []Prop) {
 	le := binary.LittleEndian
 	if len(b) < 4 {
 		m.Damaged = true
-		return nil, 0
+		return nil
 	}
 	count := le.Uint32(b)
 	pos := 4
@@ -199,33 +208,39 @@ func (m *Message) props(b []byte) (out []Prop, named int) {
 		}
 		return true
 	}
+	held := 0 // values held of properties of several
 	for i := uint32(0); i < count; i++ {
 		if len(out) >= MaxItems {
 			m.More = true
-			return out, named
+			return out
 		}
 		if !need(4) {
-			return out, named
+			return out
 		}
 		typ, id := le.Uint16(b[pos:]), le.Uint16(b[pos+2:])
 		pos += 4
+		pr := Prop{ID: id}
 		if id >= 0x8000 { // named: a GUID, a kind, and a number or a name
-			named++
 			if !need(20) {
-				return out, named
+				return out
 			}
+			pr.Set = b[pos : pos+16]
 			kind := le.Uint32(b[pos+16:])
 			pos += 20
 			if !need(4) {
-				return out, named
+				return out
 			}
 			if kind == 0 {
+				pr.LID = le.Uint32(b[pos:])
 				pos += 4
 			} else {
 				n := int(le.Uint32(b[pos:]))
 				pos += 4
 				if !need(padded(n)) {
-					return out, named
+					return out
+				}
+				if n <= maxName {
+					pr.Name = name(b[pos : pos+n])
 				}
 				pos += padded(n)
 			}
@@ -238,29 +253,41 @@ func (m *Message) props(b []byte) (out []Prop, named int) {
 			// A count of values precedes multi-valued properties, and
 			// variable-size ones even when single-valued.
 			if !need(4) {
-				return out, named
+				return out
 			}
 			values = int(le.Uint32(b[pos:]))
 			pos += 4
 			if values < 0 || values > len(b) {
 				m.Damaged = true
-				return out, named
+				return out
 			}
 		}
 		var first []byte
+		var all [][]byte
+		keep := func(v []byte) {
+			switch {
+			case !multi:
+				first = v
+			case held >= MaxItems:
+				m.More = true
+			default:
+				all = append(all, v)
+				held++
+			}
+		}
 		for v := 0; v < values; v++ {
 			var size int
 			if variable {
 				if !need(4) {
-					return out, named
+					return out
 				}
 				size = int(le.Uint32(b[pos:]))
 				pos += 4
 				if !need(padded(size)) {
-					return out, named
+					return out
 				}
-				if v == 0 {
-					first = b[pos : pos+size]
+				if multi || v == 0 {
+					keep(b[pos : pos+size])
 				}
 				pos += padded(size)
 				continue
@@ -275,21 +302,38 @@ func (m *Message) props(b []byte) (out []Prop, named int) {
 			default:
 				// A type whose size is unknown: the rest cannot be read.
 				m.Damaged = true
-				return out, named
+				return out
 			}
 			if !need(size) {
-				return out, named
+				return out
 			}
-			if v == 0 {
-				first = b[pos : pos+size]
+			if multi || v == 0 {
+				keep(b[pos : pos+size])
 			}
 			pos += size
 		}
-		if !multi && id < 0x8000 && first != nil {
-			out = append(out, Prop{ID: id, Type: base, Value: first})
+		if first != nil || all != nil {
+			pr.Type, pr.Value, pr.Values = base, first, all
+			if multi {
+				pr.Type = typ
+			}
+			out = append(out, pr)
 		}
 	}
-	return out, named
+	return out
+}
+
+// maxName bounds the name of a named property, in bytes; a longer one is
+// not kept.
+const maxName = 1024
+
+// name reads the name of a named property: UTF-16, ended by NUL.
+func name(b []byte) string {
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	return strings.TrimRight(string(utf16.Decode(u)), "\x00")
 }
 
 func padded(n int) int {
