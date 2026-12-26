@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.16.1 (2026-12-26)
+
+- Built on go-fast-core v0.15.3 (from v0.15.0): a compound file whose container of short streams ends inside its last 64-byte sector is read; a property of an Outlook message in that sector was missing, with `input.repaired` (go-fast-core #194). The streams of an Outlook message are read in runs of sectors, not one by one, and the text of blocks is built faster. The output for the test files is the same.
+
 ## v0.16.0 (2026-12-23)
 
 - **A file with something before its message is read.** A file that began
