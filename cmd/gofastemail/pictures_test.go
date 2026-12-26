@@ -115,8 +115,8 @@ func TestPictureTurned(t *testing.T) {
 func TestMailboxPictures(t *testing.T) {
 	dir := t.TempDir()
 	img := image.NewRGBA(image.Rect(0, 0, 64, 32))
-	for y := 0; y < 32; y++ {
-		for x := 0; x < 64; x++ {
+	for y := range 32 {
+		for x := range 64 {
 			img.Set(x, y, color.RGBA{uint8(x * 4), uint8(y * 8), uint8(x + y), 255})
 		}
 	}

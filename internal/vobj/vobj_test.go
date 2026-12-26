@@ -147,7 +147,7 @@ func TestNesting(t *testing.T) {
 
 func TestDepthBound(t *testing.T) {
 	var b strings.Builder
-	for i := 0; i < MaxDepth+3; i++ {
+	for i := range MaxDepth + 3 {
 		fmt.Fprintf(&b, "BEGIN:C%d\nX:%d\n", i, i)
 	}
 	for i := MaxDepth + 2; i >= 0; i-- {

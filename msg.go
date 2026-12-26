@@ -149,7 +149,7 @@ func (r *reader) readProps(m *message, f *cfb.File, prefix []string, headerSize 
 		return p
 	}
 	if lost := (s.Size() - window) / 16; lost >= 1 { // whole entries only: a part of one is not read in any case
-		m.warnCount(gofastcore.WarnLimitExceeded, "property entries", int(lost), func(n int) string {
+		m.warnLimit("property entries", int(lost), func(n int) string {
 			return fmt.Sprintf("property streams with more than %d entries: the fixed-length values (dates, numbers, flags) in the entries past the %dth of each are not read (%s in all)", maxFixedEntries, maxFixedEntries, things(n, "entry"))
 		})
 	}

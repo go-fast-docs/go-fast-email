@@ -104,7 +104,7 @@ func base64Char(c byte) bool {
 // several) and control characters are left out of both.
 func inOrder(s, text string) bool {
 	s, text = undecoded(s), undecoded(text)
-	for _, w := range strings.Fields(text) {
+	for w := range strings.FieldsSeq(text) {
 		i := strings.Index(s, w)
 		if i < 0 {
 			return false

@@ -92,7 +92,7 @@ func TestAPISnapshot(t *testing.T) {
 	// are not surface either.
 	var lines []string
 	inside := false
-	for _, line := range strings.Split(out.String(), "\n") {
+	for line := range strings.SplitSeq(out.String(), "\n") {
 		switch {
 		case strings.HasSuffix(line, "(") || strings.HasSuffix(line, "{"):
 			inside = true

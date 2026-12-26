@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +34,7 @@ const (
 	MaxComponentItems = 100_000
 )
 
-// WarnComponentWithoutText: components of a calendar or contact list
+// WarnComponentWithoutText says that components of a calendar or contact list
 // have no text at all (no summary, no details, no description, no
 // attachment, no HTML description), so they give no block and their properties, which would be
 // in the attributes of their first block, are not in the output. The
@@ -497,9 +498,7 @@ func (v *vstate) finishItem(c *comp, from int, a *attrs, children []int) {
 		v.m.cleaned.Add(a.anchor)
 	}
 	if b.Attrs != nil {
-		for k, x := range b.Attrs {
-			out[k] = x
-		}
+		maps.Copy(out, b.Attrs)
 	}
 	kind, n := clean.LineN(strings.ToLower(c.name))
 	v.m.cleaned.Add(n)
@@ -925,7 +924,7 @@ func (v *vstate) card(c *comp) {
 			var types []string
 			seen := map[string]bool{}
 			for _, ty := range p.ParamValues("TYPE") {
-				for _, x := range strings.Split(ty, ",") {
+				for x := range strings.SplitSeq(ty, ",") {
 					x, n := clean.LineN(x)
 					if x = strings.ToLower(x); x != "" && !seen[x] {
 						seen[x] = true

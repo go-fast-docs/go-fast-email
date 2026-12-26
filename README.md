@@ -7,7 +7,7 @@ document model,
 The library uses the standard library and go-fast-core only; its command
 also uses go-fast-html and go-fast-rtf.
 
-**Speed and memory.** Messages are small, so the heap stays small and Go's garbage collector runs often. Memory can be traded for speed with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the command and the library keep Go's default, 100. Beside other tools, on 7,551 messages, see [`bench/`](bench/README.md). The 600 messages of [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-25/REPORT.md) (47 MB), each read from disk and written as Markdown by one process (its wall time and peak memory, the median of 5 runs; measured with v0.16.0, in gofast v0.15.0, on 2026-12-25):
+**Speed and memory.** Messages are small, so the heap stays small and Go's garbage collector runs often. Memory can be traded for speed with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the command and the library keep Go's default, 100. In [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-26/REPORT.md) (2026-12-26, gofast v0.16.0), reading the text of the messages of its second set took 0.23 s with one worker and 0.07 s with 24; Python's `email` took 0.30 and 0.07 s, mail-parser 0.29 and 0.08 s, Kreuzberg 0.70 and 0.24 s. The 600 messages of [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-25/REPORT.md) (47 MB), each read from disk and written as Markdown by one process (its wall time and peak memory, the median of 5 runs; measured with v0.16.0, in gofast v0.15.0, on 2026-12-25):
 
 | `GOGC` | One worker | Peak | 24 workers | Peak |
 |---|---|---|---|---|
