@@ -132,7 +132,7 @@ func inflate(body []byte, rawSize, limit int64) []byte {
 				if offset == write {
 					return out
 				}
-				for k := 0; k < length; k++ {
+				for k := range length {
 					c := dict[(offset+k)&4095]
 					dict[write] = c
 					write = (write + 1) & 4095

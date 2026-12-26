@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -176,7 +177,7 @@ func citations(t *testing.T, label string, src []byte, doc *gofastcore.Document)
 		text := b.Text
 		if b.Kind == gofastcore.KindParagraph && b.Attrs[gofastemail.AttrComponent] != "" || strings.Contains(text, ": ") {
 			var lines []string
-			for _, l := range strings.Split(text, "\n") {
+			for l := range strings.SplitSeq(text, "\n") {
 				if name, rest, ok := strings.Cut(l, ": "); ok && contains(detailLabels, name) {
 					l = rest
 				}
@@ -198,12 +199,7 @@ func citations(t *testing.T, label string, src []byte, doc *gofastcore.Document)
 }
 
 func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 func clip(s string) string {

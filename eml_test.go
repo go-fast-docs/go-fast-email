@@ -441,7 +441,7 @@ func TestLimits(t *testing.T) {
 	// Nesting.
 	var sb strings.Builder
 	sb.WriteString("From: a@example.com\n")
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		sb.WriteString("Content-Type: multipart/mixed; boundary=b" + strings.Repeat("x", i) + "\n\n--b" + strings.Repeat("x", i) + "\n")
 	}
 	sb.WriteString("\ndeep\n")
@@ -452,7 +452,7 @@ func TestLimits(t *testing.T) {
 	// Many parts.
 	sb.Reset()
 	sb.WriteString("From: a@example.com\nContent-Type: multipart/mixed; boundary=b\n\n")
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		sb.WriteString("--b\n\npart\n")
 	}
 	doc = extract(t, sb.String(), nil)

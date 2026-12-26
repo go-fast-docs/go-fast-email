@@ -478,13 +478,13 @@ func (m *message) warnRef(key, value, named, one, many string) {
 
 // warnCount warns once per part that a bound cut n items; the message is
 // text(total) once the part is finished.
-func (m *message) warnCount(code, key string, n int, text func(total int) string) {
-	g, ok := m.group(code + "\x00" + key)
+func (m *message) warnLimit(key string, n int, text func(total int) string) {
+	g, ok := m.group(gofastcore.WarnLimitExceeded + "\x00" + key)
 	g.n += n
 	if !ok {
-		g.count, g.code, g.first = text, code, text(g.n)
+		g.count, g.code, g.first = text, gofastcore.WarnLimitExceeded, text(g.n)
 		m.counts = append(m.counts, g)
-		m.part.Warn(gofastcore.SeverityError, code, g.first)
+		m.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, g.first)
 	}
 }
 
@@ -594,17 +594,17 @@ func (m *message) charsetReport() rfc822.CharsetFunc {
 // undecoded, once per part and bound, with the count.
 func (m *message) cuts(c rfc822.Cuts) {
 	if c.LongWords > 0 {
-		m.warnCount(gofastcore.WarnLimitExceeded, "long words", c.LongWords, func(n int) string {
+		m.warnLimit("long words", c.LongWords, func(n int) string {
 			return fmt.Sprintf("encoded words that do not end within %d bytes are left as written, not decoded (%s)", rfc822.MaxWord, things(n, "word"))
 		})
 	}
 	if c.LongLabels > 0 {
-		m.warnCount(gofastcore.WarnLimitExceeded, "long labels", c.LongLabels, func(n int) string {
+		m.warnLimit("long labels", c.LongLabels, func(n int) string {
 			return fmt.Sprintf("encoded words whose character set name is longer than %d bytes are left as written, not decoded (%s)", rfc822.MaxLabel, things(n, "word"))
 		})
 	}
 	if c.Pieces > 0 {
-		m.warnCount(gofastcore.WarnLimitExceeded, "pieces", c.Pieces, func(n int) string {
+		m.warnLimit("pieces", c.Pieces, func(n int) string {
 			return fmt.Sprintf("RFC 2231 parameter pieces numbered above %d are not read (%s)", rfc822.MaxPiece, things(n, "piece"))
 		})
 	}
@@ -656,7 +656,7 @@ func (m *message) fileName(raw string) (string, clean.Counts) {
 	if len(s) <= maxFileNameBytes {
 		return s, n
 	}
-	m.warnCount(gofastcore.WarnLimitExceeded, "file names", 1, func(n int) string {
+	m.warnLimit("file names", 1, func(n int) string {
 		return fmt.Sprintf("attachment file names longer than %d bytes are cut to %d by leaving out the middle and keeping the extension (%s)", maxFileNameBytes, maxFileNameBytes, things(n, "name"))
 	})
 	ext := ""
@@ -1130,7 +1130,7 @@ func (m *message) anchor(id, what string) string {
 	if len(id) <= maxAnchor {
 		return id
 	}
-	m.warnCount(gofastcore.WarnLimitExceeded, "anchors", 1, func(n int) string {
+	m.warnLimit("anchors", 1, func(n int) string {
 		return fmt.Sprintf("identifiers longer than %d bytes are not given as the anchor (Loc.Anchor) of the blocks they name (%s: %s)", maxAnchor, what, things(n, "identifier"))
 	})
 	return ""
@@ -1347,7 +1347,7 @@ func (r *reader) image(m *message, mediatype, name, descRaw, cid string, cidN cl
 		m.cleaned.Add(m.beyond("content-description", descN))
 	}
 	if len(desc) > maxImageText {
-		m.warnCount(gofastcore.WarnLimitExceeded, "image text", 1, func(n int) string {
+		m.warnLimit("image text", 1, func(n int) string {
 			return fmt.Sprintf("image descriptions longer than %d bytes are cut to %d (%s)", maxImageText, maxImageText, things(n, "description"))
 		})
 	}
@@ -1477,7 +1477,7 @@ func (m *message) withCharset(mediatype string, params map[string]string) string
 		return mediatype
 	}
 	if len(cs) > maxCharsetLabel {
-		m.warnCount(gofastcore.WarnLimitExceeded, "charset labels", 1, func(n int) string {
+		m.warnLimit("charset labels", 1, func(n int) string {
 			return fmt.Sprintf("character set names longer than %d bytes are not passed on in the media type of an embedded document (%s)", maxCharsetLabel, things(n, "name"))
 		})
 		return mediatype

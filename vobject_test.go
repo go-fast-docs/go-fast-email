@@ -299,7 +299,7 @@ func TestVobjRepaired(t *testing.T) {
 
 	var deep strings.Builder
 	deep.WriteString("BEGIN:VCALENDAR\n")
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		deep.WriteString("BEGIN:VEVENT\nSUMMARY:s\n")
 	}
 	doc = extract(t, deep.String(), nil)

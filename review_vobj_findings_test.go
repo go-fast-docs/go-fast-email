@@ -67,11 +67,11 @@ func TestReviewVobjItemBoundResetByNestedCalendar(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:outer\n")
 	half := gofastemail.MaxComponentItems*6/10 + 1
-	for i := 0; i < half; i++ {
+	for range half {
 		b.WriteString("X:1\n")
 	}
 	b.WriteString("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:inner\nEND:VEVENT\nEND:VCALENDAR\n")
-	for i := 0; i < half; i++ {
+	for range half {
 		b.WriteString("X:1\n")
 	}
 	b.WriteString("END:VEVENT\nEND:VCALENDAR\n")
@@ -138,7 +138,7 @@ func TestReviewVobjAltDescOnlyEventLosesLink(t *testing.T) {
 // are skipped by the depth bound. All 40 people should be read.
 func TestReviewVobjQuotedPrintableSwallowsEnd(t *testing.T) {
 	var b strings.Builder
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		b.WriteString("BEGIN:VCARD\r\nVERSION:2.1\r\nFN:Person\r\nNOTE;ENCODING=QUOTED-PRINTABLE:caf=C3=A9=\r\nEND:VCARD\r\n")
 	}
 	doc := extract(t, b.String(), nil)
@@ -191,35 +191,32 @@ func TestReviewVobjAttributeKeysCollide(t *testing.T) {
 	}
 }
 
-// The details of a card collect TYPE values with slices.Contains for
-// each one (vobject.go, card): quadratic in the number of values on one
-// line. One 1 MiB line (150,000 values) takes about 12 s; a 256 MiB file
-// of such lines, most of an hour. Four times the values should cost
-// about four times the time, not sixteen.
+// The details of a card are to collect TYPE values without a search
+// through those collected for each one (vobject.go, card), which was
+// quadratic in the number of values on one line. These lines are just
+// under the 1 MiB a line may have. They take a fraction of a second, and
+// took over a minute before; the limit is far from both, and how busy
+// the machine is does not decide the test.
 func TestReviewVobjTypeValuesQuadratic(t *testing.T) {
-	run := func(n int) time.Duration {
-		var b strings.Builder
-		b.WriteString("BEGIN:VCARD\r\nFN:A\r\nTEL;TYPE=")
-		for i := 0; i < n; i++ {
+	const lines, values = 6, 125_000
+	var b strings.Builder
+	b.WriteString("BEGIN:VCARD\r\nFN:A\r\n")
+	for range lines {
+		b.WriteString("TEL;TYPE=")
+		for i := range values {
 			b.WriteString("t" + strconv.Itoa(i) + ",")
 		}
-		b.WriteString(":1\r\nEND:VCARD\r\n")
-		start := time.Now()
-		extract(t, b.String(), nil)
-		return time.Since(start)
+		b.WriteString(":1\r\n")
 	}
-	run(1000) // warm up
-	// The fastest of three runs each, so that a busy machine's pauses do
-	// not decide the ratio.
-	best := func(n int) time.Duration {
-		d := run(n)
-		for range 2 {
-			d = min(d, run(n))
-		}
-		return d
+	b.WriteString("END:VCARD\r\n")
+	start := time.Now()
+	doc := extract(t, b.String(), nil)
+	if d := time.Since(start); d > 10*raceSlowdown*time.Second {
+		t.Errorf("%d lines of %d TYPE values took %v", lines, values, d)
+	} else {
+		t.Logf("%v", d)
 	}
-	small, large := best(10_000), best(40_000)
-	if large > 8*small {
-		t.Errorf("10,000 TYPE values: %v; 40,000: %v (%.1f times)", small, large, float64(large)/float64(small))
+	if last := "t" + strconv.Itoa(values-1); !strings.Contains(allText(doc), last) {
+		t.Errorf("the value %s of a line is not in the text: the lines were not read whole", last)
 	}
 }

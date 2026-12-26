@@ -20,7 +20,7 @@ func TestGroupNotRewrittenOutOfPlace(t *testing.T) {
 		m := &message{}
 		m.warnEach(gofastcore.SeverityWarning, "x.code", "", "a", "a", "one a", false, many)
 		m.warnEach(gofastcore.SeverityWarning, "x.code", "", "b", "b", "one b", false, many)
-		m.warnCount(gofastcore.WarnLimitExceeded, "k", 2, func(n int) string { return "counted" })
+		m.warnLimit("k", 2, func(n int) string { return "counted" })
 		damage(&m.part)
 		before := append([]gofastcore.Warning(nil), m.part.Warnings...)
 		m.finish() // must not panic

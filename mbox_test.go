@@ -75,7 +75,7 @@ func TestMboxRange(t *testing.T) {
 // the text budget, and that a long line does not confuse the scan.
 func TestMboxMany(t *testing.T) {
 	var b bytes.Buffer
-	for i := 0; i < 5000; i++ {
+	for range 5000 {
 		b.WriteString("From x\n\n")
 	}
 	doc := extract(t, b.String(), &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: 100 * gofastcore.BlockCost}})

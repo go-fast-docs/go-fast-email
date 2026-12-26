@@ -22,7 +22,7 @@ import (
 // Signature is the first four bytes of a TNEF stream, little-endian.
 const Signature = 0x223E9F78
 
-// ErrNotTNEF: the data does not begin with the TNEF signature.
+// ErrNotTNEF is the error of data that does not begin with the TNEF signature.
 var ErrNotTNEF = errors.New("tnef: no TNEF signature")
 
 // Attribute ids (the low 16 bits of an attribute's id; [MS-OXTNEF] 2.1.3.3).
@@ -209,7 +209,7 @@ func (m *Message) props(b []byte) (out []Prop) {
 		return true
 	}
 	held := 0 // values held of properties of several
-	for i := uint32(0); i < count; i++ {
+	for range count {
 		if len(out) >= MaxItems {
 			m.More = true
 			return out

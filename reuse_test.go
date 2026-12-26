@@ -132,9 +132,7 @@ func TestBuffersReusedConcurrently(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan string, 8)
 	for g := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			type held struct {
 				key string
 				doc *gofastcore.Document
@@ -158,7 +156,7 @@ func TestBuffersReusedConcurrently(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
