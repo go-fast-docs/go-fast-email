@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.17.0 (2026-12-26)
+
+- **The details of an Outlook item are read**, in a `.msg` and in a TNEF stream (`winmail.dat`): when and where an appointment or a meeting is, how it repeats and which occurrences are cancelled or changed; a task's dates, status, progress and owner; a contact's organisation, addresses, numbers and dates; the members of a contact list. They were reported in `input.unread_content` and not given. They are a paragraph of `Label: value` lines after the headers, with the labels of a calendar and a contact list and `Attrs["component"]` = `calendar_item`, `task`, `contact` or `contact_list` (README, How an Outlook item maps). A time is given in the time zone the item holds, with its distance from UTC. `input.unread_content` now says only what of them cannot be read.
+  - New `TestOutlookItemAttached`, `TestOutlookItemWithoutNames`, `TestParseRecurrence`, `TestZoneOffset`, `TestZoneOffsetAgainstGo`, `internal/oxocal` `FuzzParse`; `TestOutlookItemDetails` now tests the details, for both formats; it failed before the change.
+- **A TNEF stream's message class is given where only its older attribute has it** (`attMessageClass`), as most `winmail.dat` files are: `Metadata.Extra["message-class"]` had none.
+  - New `TestTNEFClassAttribute`; it failed before the change.
+- **Outlook messages in Japanese that name ISO-2022-JP are no longer garbled.** Outlook gives that as the code page of the message's Internet form and writes its 8-bit strings in the code page of the locale, Shift_JIS: the subject and the body were U+FFFD. A string with a byte past ASCII, which ISO-2022-JP does not have, is read in the locale's code page, as was done where UTF-8 is named and a string is not valid UTF-8. The locale's code page is now known for Japanese, Korean and Chinese as well.
+  - New `TestMsgStringsLocaleEastAsia`; it failed before the change.
+
 ## v0.16.1 (2026-12-26)
 
 - Built on go-fast-core v0.15.3 (from v0.15.0): a compound file whose container of short streams ends inside its last 64-byte sector is read; a property of an Outlook message in that sector was missing, with `input.repaired` (go-fast-core #194). The streams of an Outlook message are read in runs of sectors, not one by one, and the text of blocks is built faster. The output for the test files is the same.
