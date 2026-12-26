@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/input"
 	"github.com/go-fast-docs/go-fast-email/internal/tnef"
 )
 
@@ -226,11 +227,11 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	}
 	switch {
 	case bytes.HasPrefix(head[:n], cfbSignature):
-		in := &input{r: r}
+		in := input.New("gofastemail", r)
 		doc, err := rd.msgFile(in, size)
-		return doc, in.explain(ctx, err)
+		return doc, in.Explain(ctx, err)
 	case bytes.HasPrefix(head[:n], []byte("From ")):
-		return rd.mbox(&input{r: r}, size, 0)
+		return rd.mbox(input.New("gofastemail", r), size, 0)
 	case n >= 4 && binary.LittleEndian.Uint32(head[:]) == tnef.Signature:
 		return rd.tnefFile(r, size)
 	}

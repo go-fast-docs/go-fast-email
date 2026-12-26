@@ -1,0 +1,1 @@
+- **The reader that keeps a read's error comes from go-fast-core** (`input`), and the command's `-timeout` too. What the library gives is the same.

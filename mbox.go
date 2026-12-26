@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	coreclean "github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/input"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
 )
@@ -53,7 +54,7 @@ type span struct {
 //
 // The first message's "From " line is at start: 0, but in a file with
 // something before it (messageStart).
-func (r *reader) mbox(src *input, size, start int64) (*gofastcore.Document, error) {
+func (r *reader) mbox(src *input.Reader, size, start int64) (*gofastcore.Document, error) {
 	r.doc = gofastcore.New("mbox")
 	r.doc.Source = gofastcore.Source{Format: "mbox", Name: r.opts.Name, MIME: "application/mbox", Size: size}
 	maxParts := int(min(gofastcore.ResolveLimit(int64(r.opts.Limits.MaxParts), DefaultMaxParts), 1<<40))
@@ -83,7 +84,7 @@ func (r *reader) mbox(src *input, size, start int64) (*gofastcore.Document, erro
 	if err == nil {
 		// A read that failed in a message whose length its header gives,
 		// which the scan passes over.
-		err = src.failed()
+		err = src.Err()
 	}
 	if err != nil {
 		return nil, r.unread(err)
