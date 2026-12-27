@@ -241,7 +241,7 @@ func TestWarningsGrouped(t *testing.T) {
 
 	doc = extract(t, "From: a@example.com\nSubject: "+subject(20)+subject(20)+"\nX-Bad: =?utf-8?q?=FF?= =?iso-2022-jp?q?=FF?=\n\nBody.\n", nil)
 	p := &doc.Parts[0]
-	// One warning per part for the code (core's README), naming each kind.
+	// One warning per part for the code (core's documentation), naming each kind.
 	ws := warnings(p, gofastcore.WarnTextUnmappedGlyphs)
 	if len(ws) != 1 || ws[0].Message != `(1) 20 character sets are not decoded ("zz-0", "zz-1", "zz-2", "zz-3", "zz-4", "zz-5", "zz-6", "zz-7" and 12 more); bytes outside ASCII in them are U+FFFD; (2) bytes not valid in 2 character sets ("utf-8", "iso-2022-jp")` {
 		t.Fatalf("warnings %+v", p.Warnings)
@@ -531,7 +531,7 @@ func TestMsgLongPropertiesGrouped(t *testing.T) {
 	one(t, &doc.Parts[0], gofastcore.WarnLimitExceeded, "2 properties longer than 200 bytes (Extractor.MaxMessageBytes) are read to that length (602 bytes; 802 bytes)")
 }
 
-// A shared code is raised once per part (core's README): repairs of
+// A shared code is raised once per part (core's documentation): repairs of
 // several kinds are one input.repaired, numbered, at the highest of
 // their severities.
 func TestRepairsOnce(t *testing.T) {

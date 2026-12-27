@@ -343,7 +343,7 @@ func TestVobjOptions(t *testing.T) {
 
 // The signature separator is read in a calendar's DESCRIPTION and a
 // contact's NOTE as in a message's text, a line "--" without the space
-// too: what follows it has the role signature. The README says so.
+// too: what follows it has the role signature. docs/calendars.md says so.
 func TestSeparatorInDescriptionAndNote(t *testing.T) {
 	for name, src := range map[string]string{
 		"calendar": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Review\r\nDESCRIPTION:Agenda.\\n\\n--\\nAlice\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",

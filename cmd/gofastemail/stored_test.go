@@ -13,7 +13,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 )
 
-// Every form of the -stored flag (go-fast-core's README, "Commands").
+// Every form of the -stored flag (go-fast-core's documentation, "Commands").
 func TestStoredFlag(t *testing.T) {
 	cases := []struct {
 		args  []string

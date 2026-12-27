@@ -168,7 +168,7 @@ func corpusFile(t *testing.T, e *gofastemail.Extractor, child gofastcore.ChildFu
 			t.Errorf("%s: Validate failed", label)
 		}
 	}
-	// A code is raised once per part or document (core's README).
+	// A code is raised once per part or document (core's documentation).
 	for i, ws := range append([][]gofastcore.Warning{res.doc.Warnings}, partWarnings(res.doc)...) {
 		if code := twice(ws); code != "" {
 			tl.invalid++
