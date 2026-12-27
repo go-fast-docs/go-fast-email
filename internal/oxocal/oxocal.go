@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package oxocal reads two structures of Outlook's calendar items
 // ([MS-OXOCAL]): the definition of a time zone and the pattern by which an
 // item repeats. It trusts nothing it reads: what does not hold together is

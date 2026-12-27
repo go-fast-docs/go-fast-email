@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package tnef reads the Transport Neutral Encapsulation Format
 // ([MS-OXTNEF]) that Outlook and Exchange attach to Internet mail as
 // winmail.dat (application/ms-tnef): the message's properties, among them

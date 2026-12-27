@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package vobj reads the content lines of iCalendar (RFC 5545, section
 // 3.1) and vCard (RFC 6350, section 3.2) files, and of the vCard 2.1 and
 // vCalendar 1.0 files phones and Outlook write.
