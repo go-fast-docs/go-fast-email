@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	coreclean "github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/input"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/rfc822"
 	"github.com/go-fast-docs/go-fast-email/internal/clean"
@@ -736,7 +737,7 @@ func (r *reader) eml(src io.ReaderAt, size int64) (*gofastcore.Document, error) 
 			r.lead.raw = raw[:at-1] // the ">" of a ">From" is no text
 		}
 		if bytes.HasPrefix(raw[at:], []byte("From ")) {
-			return r.mbox(&input{r: src}, size, bom+int64(at))
+			return r.mbox(input.New("gofastemail", src), size, bom+int64(at))
 		}
 		raw, bom = raw[at:], bom+int64(at)
 		h, bodyAt, prob = s.ParseHeader(raw, r.e.maxHeader())
