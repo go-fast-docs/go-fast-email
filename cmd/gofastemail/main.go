@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Command gofastemail extracts email (.eml, .mbox, Outlook .msg, TNEF
 // winmail.dat), calendars (.ics) and contact lists (.vcf) into the shared
 // document model of the go-fast libraries and prints it as JSON, Markdown

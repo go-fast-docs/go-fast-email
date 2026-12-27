@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package clean makes extracted strings follow the text conventions of
 // the go-fast model, through go-fast-core's clean, which every library
 // shares: no control characters other than tab and newline, a code point

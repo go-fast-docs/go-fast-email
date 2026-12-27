@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package rtfcp decompresses the compressed RTF that Outlook stores in a
 // message (PR_RTF_COMPRESSED), by the algorithm of [MS-OXRTFCP].
 //
