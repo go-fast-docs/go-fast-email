@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.18.0 (2026-12-27)
+
+- **The licence is the Apache License 2.0**, where it was MIT. Commercial use, changes and forks are free as before, and nothing you build with it has to be opened. New are a grant of patent rights, credits in `NOTICE` that stay with every copy, a note in files that somebody changed, and the plain statement that the licence gives no right to the go-fast name and logo ([TRADEMARKS.md](https://github.com/go-fast-docs/go-fast/blob/main/TRADEMARKS.md)). Releases up to v0.17.1 stay under MIT.
+- **New option `-exclude-notes[=kinds]`** in the command: Markdown, HTML and text without comments and other notes. It comes with go-fast-core v0.19.0 (was v0.16.0).
+- **On go-fast-html v0.21.0** (was v0.20.3) and go-fast-rtf v0.18.0 (was v0.16.3): in an RTF body, a paragraph in the style Caption is a `caption`.
+
 ## v0.17.1 (2026-12-27)
 
 - **The command is built with go-fast-html v0.20.3 and go-fast-rtf v0.16.3.** Its go.mod still named older releases, so a command installed from this repository read embedded documents as those did.

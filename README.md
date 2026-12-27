@@ -2,7 +2,7 @@
 
 Reads mail, mailboxes, Outlook messages, calendars and contact lists into structured documents: the headers, the text in its order, and each attachment as a document of its own. The library uses the standard library and go-fast-core only.
 
-**Status: v0.17.1 (2026-12-27), on go-fast-core v0.16.0 (schema 0.5).** The module is before v1.0: a minor version may change the Go API. What changed in each release is in [CHANGELOG.md](CHANGELOG.md), and what is not yet released in [`changelog.d`](changelog.d).
+**Status: v0.18.0 (2026-12-27), on go-fast-core v0.19.0 (schema 0.5).** The module is before v1.0: a minor version may change the Go API. What changed in each release is in [CHANGELOG.md](CHANGELOG.md), and what is not yet released in [`changelog.d`](changelog.d).
 
 ## What it reads
 
@@ -59,6 +59,7 @@ gofastemail inbox/ > messages.jsonl            # every message below a folder, o
 | `-parts 2-5` | only these messages of a mailbox, by number |
 | `-images` | `meta` (the default): a block for each picture. `data`: the bytes too, in JSON. `files`: pictures saved to files that the output links to. `none`: no pictures |
 | `-spans` | bold, italic and links as spans in JSON; Markdown and HTML have them anyway |
+| `-exclude-notes` | leave out comments, deleted text and other notes |
 | `-stored` | include what the file keeps but shows nowhere (text outside the parts of a message, comments of an HTML body) |
 | `-children=separate` | write each embedded file as a document of its own |
 | `-timeout 10s` | the longest one file may take (30 s by default) |
