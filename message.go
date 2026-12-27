@@ -74,7 +74,7 @@ type reader struct {
 	doc  *gofastcore.Document
 	// cids are the image IDs given from a Content-ID ("cid:..."), with
 	// the hash of their bytes: equal IDs mean equal bytes in a document
-	// (core's README), and in a mailbox two messages may give one
+	// (core's documentation), and in a mailbox two messages may give one
 	// Content-ID to different pictures.
 	cids map[string]cidPicture
 	// marks keeps which pictures are shown otherwise than they are stored.
@@ -339,7 +339,7 @@ type group struct {
 }
 
 // slot is the one warning of a code other than limit.exceeded in a part,
-// as core's README asks of a shared code: it is written when the first
+// as core's documentation asks of a shared code: it is written when the first
 // group of the code occurs, in the order of the part's warnings, and when
 // the part is finished its message names each group (numbered, where
 // there are several) and its severity is the highest of theirs.
@@ -454,7 +454,7 @@ func (m *message) warnEach(sev gofastcore.Severity, code, key, value, named, one
 // warnRef reports a reference to content outside the message, worded by
 // core's ExternalReferenceMessage as in every go-fast library. Each
 // reference is a place and counts, the same value given twice counting
-// twice (core's README); the first maxListed distinct values are named.
+// twice (core's documentation); the first maxListed distinct values are named.
 // One names it (one, "an attachment's path: ..."); several are counted
 // and named after what they are (many, "attachments' paths"). key is
 // the kind: each format has one.

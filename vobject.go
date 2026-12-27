@@ -39,7 +39,7 @@ const (
 // attachment, no HTML description), so they give no block and their properties, which would be
 // in the attributes of their first block, are not in the output. The
 // message gives the count and the kinds. Warning: what is left out of the
-// output is never info (go-fast-core's README).
+// output is never info (go-fast-core's documentation).
 const WarnComponentWithoutText = "email.component_without_text"
 
 // Keys of Block.Attrs this library sets on the first block of a

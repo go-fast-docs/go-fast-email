@@ -48,7 +48,7 @@ func TestPlain(t *testing.T) {
 
 // A line "--" without the space after it is the signature separator too,
 // as "-- " is: the first one that is not quoted. This is what the package
-// comment and the README say.
+// comment and docs/messages.md say.
 func TestSeparatorWithoutSpace(t *testing.T) {
 	got, _ := Blocks(nil, "Body.\n\n> --\n> quoted\n\n--\nAlice\n\n-- \nExample Ltd\n", Options{}, all)
 	check(t, got, []want{

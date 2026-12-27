@@ -82,7 +82,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		quiet      = flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 		version    = flags.Bool("version", false, "print the version and exit")
 	)
-	// The flags shared by every go-fast command (go-fast-core's README, "Commands").
+	// The flags shared by every go-fast command (go-fast-core's documentation, "Commands").
 	gofastcore.AddSpansFlag(flags, "they are in the bodies and attachments handed to go-fast-html and go-fast-rtf (HTML, RTF and the other formats they read); the blocks this library makes itself have none")
 	pictures := imagefile.AddFlags(flags, "also for the bodies and attachments handed to go-fast-html and go-fast-rtf")
 	renderFlags := gofastcore.AddRenderFlags(flags)
